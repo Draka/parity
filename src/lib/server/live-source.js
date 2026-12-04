@@ -77,7 +77,10 @@ export function createLiveSource({ get, rpcUrl, snapshotBundle = async () => nul
 		return jitoPoints(await free(KOBE, { method: 'POST', headers: { 'content-type': 'application/json' }, body }, TTL.history));
 	}
 
-	/** mSOL price every 3 days (exact points; linear between them is within a fraction of a bp of the daily steps). @param {number} start @param {number} t */
+	/**
+	 * mSOL price every 3 days (exact points). Linear interpolation of a daily step function can be up to about one day of growth (about
+	 * 1.4 bp) off between points: harmless for events (7-day normal), and within the hourly noise of the gap. @param {number} start @param {number} t
+	 */
 	async function marinade(start, t) {
 		const span = Math.ceil((t - start) / DAY) + 2;
 		const ns = [];
@@ -115,6 +118,25 @@ export function createLiveSource({ get, rpcUrl, snapshotBundle = async () => nul
 		return /** @type {[number, number][]} */ ([...old.filter((p) => p[0] < cut), ...fresh]);
 	}
 
+	/**
+	 * The free, non-CoinGecko inputs of the LSTs, each allowed to fail on its own: a failed Jito, Marinade or RPC read degrades only
+	 * the LSTs (and the fields) that depend on it, never the other assets. @param {number} start @param {number} t
+	 */
+	async function lstInputs(start, t) {
+		const [j, mr, ch] = await Promise.allSettled([jito(start, t), marinade(start, t), cache.get('chain', TTL.chain, () => readChain(rpcUrl, fetchFn))]);
+		/** @type {string[]} */
+		const degraded = [];
+		if (j.status === 'rejected') degraded.push('jito');
+		if (mr.status === 'rejected') degraded.push('marinade');
+		if (ch.status === 'rejected') degraded.push('rpc');
+		return {
+			...(j.status === 'fulfilled' ? { jito: j.value } : {}),
+			...(mr.status === 'fulfilled' ? { marinade: mr.value } : {}),
+			...(ch.status === 'fulfilled' ? { chain: ch.value } : {}),
+			degraded
+		};
+	}
+
 	return {
 		name: 'live',
 		async loadBundle(symbols, { days, warmupDays }) {
@@ -135,14 +157,12 @@ export function createLiveSource({ get, rpcUrl, snapshotBundle = async () => nul
 			const snap = await snapshotBundle().catch(() => null);
 			if (snap && t >= snap.now && t - snap.now <= SNAPSHOT_USEFUL_DAYS * DAY) {
 				const from = hourOf(snap.now) - 2 * H;
-				const [candles, btcUsd, btcEur, solUsd, jitoPts, marinadePts, chain, usdc, usdt] = await Promise.all([
+				const [candles, btcUsd, btcEur, solUsd, extra, usdc, usdt] = await Promise.all([
 					Promise.all(pools.map(async (p) => /** @type {const} */ ([p.address, await poolDelta(p, snap.pools[p.address] ?? [], from, start, t)]))),
 					needs.btcUsd ? refDelta('bitcoin', 'usd', snap.refs?.btcUsd ?? [], from, t) : [],
 					needs.btcEur ? refDelta('bitcoin', 'eur', snap.refs?.btcEur ?? [], from, t) : [],
 					needs.solUsd ? refDelta('solana', 'usd', snap.refs?.solUsd ?? [], from, t) : [],
-					lst ? jito(start, t) : null,
-					lst ? marinade(start, t) : null,
-					lst ? cache.get('chain', TTL.chain, () => readChain(rpcUrl, fetchFn)) : null,
+					lst ? lstInputs(start, t) : null,
 					both ? offchainDelta('usd-coin', snap.offchainUsd?.usdc ?? [], from, t) : null,
 					both ? offchainDelta('tether', snap.offchainUsd?.usdt ?? [], from, t) : null
 				]);
@@ -150,19 +170,17 @@ export function createLiveSource({ get, rpcUrl, snapshotBundle = async () => nul
 					now: t,
 					pools: Object.fromEntries(candles),
 					refs: { btcUsd, btcEur, solUsd },
-					...(jitoPts ? { jito: jitoPts, marinade: marinadePts ?? undefined } : {}),
-					...(chain ? { chain } : {}),
+					...(extra ?? {}),
+					degraded: extra?.degraded ?? [],
 					...(usdc && usdt ? { offchainUsd: { usdc, usdt } } : {})
 				};
 			}
-			const [candles, btcUsd, btcEur, solUsd, jitoPts, marinadePts, chain, usdc, usdt] = await Promise.all([
+			const [candles, btcUsd, btcEur, solUsd, extra, usdc, usdt] = await Promise.all([
 				Promise.all(pools.map(async (p) => /** @type {const} */ ([p.address, await poolCandles(p, start, t)]))),
 				needs.btcUsd ? refChart('bitcoin', 'usd', start, t) : [],
 				needs.btcEur ? refChart('bitcoin', 'eur', start, t) : [],
 				needs.solUsd ? refChart('solana', 'usd', start, t) : [],
-				lst ? jito(start, t) : null,
-				lst ? marinade(start, t) : null,
-				lst ? cache.get('chain', TTL.chain, () => readChain(rpcUrl, fetchFn)) : null,
+				lst ? lstInputs(start, t) : null,
 				both ? get('/coins/usd-coin/market_chart', { vs_currency: 'usd', days: 90 }, { ttl: TTL.offchain }).then((r) => r?.prices) : null,
 				both ? get('/coins/tether/market_chart', { vs_currency: 'usd', days: 90 }, { ttl: TTL.offchain }).then((r) => r?.prices) : null
 			]);
@@ -170,19 +188,30 @@ export function createLiveSource({ get, rpcUrl, snapshotBundle = async () => nul
 				now: t,
 				pools: Object.fromEntries(candles),
 				refs: { btcUsd, btcEur, solUsd },
-				...(jitoPts ? { jito: jitoPts, marinade: marinadePts ?? undefined } : {}),
-				...(chain ? { chain } : {}),
+				...(extra ?? {}),
+				degraded: extra?.degraded ?? [],
 				...(usdc && usdt ? { offchainUsd: { usdc, usdt } } : {})
 			};
 		},
+		/** Live table inputs. Each part may fail alone: its fields show "—" with a note, the rest is served. */
 		async loadLive() {
 			const addrs = allPools().map((p) => p.address);
-			const [multi, simple, chain] = await Promise.all([
+			const [multi, simple, chain] = await Promise.allSettled([
 				Promise.all(chunk(addrs, BATCH).map((c) => get(`/onchain/networks/solana/pools/multi/${c.join(',')}`, {}, { ttl: TTL.live }))),
 				get('/simple/price', { ids: 'usd-coin,tether,euro-coin', vs_currencies: 'usd,eur' }, { ttl: TTL.simple }),
 				cache.get('chain', TTL.chain, () => readChain(rpcUrl, fetchFn))
 			]);
-			return { poolsMulti: { data: multi.flatMap((m) => m?.data ?? []) }, simplePrice: simple, supply: chain.supply };
+			/** @type {string[]} */
+			const degraded = [];
+			if (multi.status === 'rejected') degraded.push('pools_live');
+			if (simple.status === 'rejected') degraded.push('prices_live');
+			if (chain.status === 'rejected') degraded.push('rpc');
+			return {
+				...(multi.status === 'fulfilled' ? { poolsMulti: { data: multi.value.flatMap((m) => m?.data ?? []) } } : {}),
+				...(simple.status === 'fulfilled' ? { simplePrice: simple.value } : {}),
+				...(chain.status === 'fulfilled' ? { supply: chain.value.supply } : {}),
+				degraded
+			};
 		}
 	};
 }

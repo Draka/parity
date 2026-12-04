@@ -7,7 +7,7 @@ import { MINUS, formatAbsBp, formatBp, formatBpUnit } from '#lib/peg/format.js';
 import { DAY, H, median, percentile } from '#lib/peg/math.js';
 import { attributePairEvent, commonMode, pairAnchor } from '#lib/peg/pair.js';
 import { eurUsd, eurUsdRaw, hourMap } from '#lib/peg/refs.js';
-import { MIN_RANK_COVERAGE, rankStability, stabilityScore } from '#lib/peg/score.js';
+import { MIN_RANK_COVERAGE, atParScore, rankAtPar } from '#lib/peg/score.js';
 import { fixtureBundle } from './helpers/fixture-source.js';
 
 const bundle = fixtureBundle();
@@ -97,27 +97,60 @@ test('the live LST gap uses today\'s on-chain rate', () => {
 	assert.ok(Math.abs(r.assets.JitoSOL.live.gap_bp) < 40);
 });
 
-test('score math: share of hours within T of the baseline, p95 absolute deviation, coverage, ranking', () => {
+test('hours at par: share of measured hours shown under 0.10%, rounded down, p95 |gap| beside it, coverage, ranking', () => {
 	const endHour = 100 * DAY;
-	const hours = Array.from({ length: 24 * 10 }, (_, i) => ({ t: endHour - (i + 1) * H, g: -10, dev: i < 20 ? 30 : i < 40 ? -5 : 2 }));
-	const s = stabilityScore(hours, { T: 15, days: 10, endHour });
+	// 240 hours: 200 at -5 bp, 20 at -9.6 bp (shown "-0.10%", so Drift), 20 at +30 bp
+	const hours = Array.from({ length: 24 * 10 }, (_, i) => ({ t: endHour - (i + 1) * H, g: i < 20 ? 30 : i < 40 ? -9.6 : -5 }));
+	const s = atParScore(hours, { days: 10, endHour });
 	assert.equal(s.hours, 240);
 	assert.equal(s.coverage, 1);
-	assert.equal(s.score, round1((100 * 220) / 240));
-	assert.equal(s.median_gap_bp, -10);
-	assert.equal(s.p95_abs_dev_bp, percentile(hours.map((h) => Math.abs(h.dev)), 0.95));
-	assert.equal(s.max_abs_dev_bp, 30);
-	// Hours before the baseline exists count towards coverage only
-	const warm = stabilityScore([{ t: endHour - H, g: 1, dev: null }], { T: 15, days: 1, endHour });
-	assert.equal(warm.score, null);
-	assert.equal(warm.coverage, round1(1 / 24, 3));
+	assert.equal(s.at_par_pct, 83.3); // 200 / 240 = 83.33, rounded down
+	assert.equal(s.p95_abs_gap_bp, percentile(hours.map((h) => Math.abs(h.g)), 0.95));
+	assert.equal(s.max_abs_gap_bp, 30);
+	assert.equal(s.median_gap_bp, -5);
+	// Rounded down: 1 hour off par in 2,160 is 99.95%, shown 99.9, never 100
+	const almost = Array.from({ length: 2160 }, (_, i) => ({ t: endHour - (i + 1) * H, g: i === 0 ? 12 : 1 }));
+	assert.equal(atParScore(almost, { days: 90, endHour }).at_par_pct, 99.9);
+	// The edge is the displayed value: 9.4 bp is "0.09%" (Par), 9.5 bp is "0.10%" (Drift), as in the chips and the ruler
+	assert.equal(atParScore([{ t: endHour - H, g: -9.4 }], { days: 1, endHour }).at_par_pct, 100);
+	assert.equal(atParScore([{ t: endHour - H, g: -9.5 }], { days: 1, endHour }).at_par_pct, 0);
+	// No measured hour: no score
+	assert.equal(atParScore([], { days: 1, endHour }).at_par_pct, null);
 	// Hours outside the window are ignored
-	assert.equal(stabilityScore(hours, { T: 15, days: 1, endHour }).hours, 24);
-	// Ranking: higher score first, ties by lower p95, low coverage unranked
-	const mk = (symbol, score, p95, coverage) => ({ symbol, s90: { score, p95_abs_dev_bp: p95, coverage } });
-	const ranks = rankStability(/** @type {any} */ ([mk('a', 99, 5, 1), mk('b', 100, 9, 1), mk('c', 100, 4, 1), mk('d', 100, 1, MIN_RANK_COVERAGE - 0.01)]));
-	assert.deepEqual([...ranks], [['a', 3], ['b', 2], ['c', 1], ['d', null]]);
+	assert.equal(atParScore(hours, { days: 1, endHour }).hours, 24);
+	// Ranking: higher share first, ties by lower p95, low coverage and the USDC/USDT pair unranked
+	const mk = (symbol, at_par_pct, p95, coverage) => ({ symbol, s30: { at_par_pct, p95_abs_gap_bp: p95, coverage } });
+	const ranks = rankAtPar(/** @type {any} */ ([mk('a', 99, 5, 1), mk('b', 100, 9, 1), mk('c', 100, 4, 1), mk('d', 100, 1, MIN_RANK_COVERAGE - 0.01), mk('USDC', 100, 0, 1), mk('USDT', 100, 0, 1)]));
+	assert.deepEqual([...ranks], [['a', 3], ['b', 2], ['c', 1], ['d', null], ['USDC', null], ['USDT', null]]);
 	assert.equal(median([3, 1, 2]), 2);
+});
+
+test('hours at par on the fixtures matches the design review (REVIEW-design.md F1), except for the hours shown as 0.10%', () => {
+	const r = computeAll(bundle, { days: 90 });
+	// The review's exact figures (its score.mjs): share of 30-day hours with |gap rounded to 0.1 bp| < 10 bp
+	const review = { PYUSD: 100, cbBTC: 96.4, USDe: 93.6, bSOL: 79.3, JitoSOL: 72.7, JupSOL: 68.6, mSOL: 65.9, WBTC: 51.0, EURC: 49.5, INF: 16.6 };
+	// The engine's figures: the same hours, but the edge decided on the displayed value (a gap shown as "0.10%" is Drift)
+	const engine = { PYUSD: 100, cbBTC: 95.9, USDe: 91.9, bSOL: 67.9, JitoSOL: 64.1, JupSOL: 62.2, mSOL: 59.5, WBTC: 49.3, EURC: 47.2, INF: 15.4 };
+	const order = Object.keys(engine);
+	for (const sym of order) {
+		const a = r.assets[sym];
+		const from = r.endHour - 30 * DAY;
+		const win = a.rows.filter((h) => h.t >= from && h.t < r.endHour);
+		assert.ok(win.every((h) => h.dev !== null), `${sym}: every 30-day hour has a normal, as in the review`);
+		const share = (f) => (100 * win.filter(f).length) / win.length;
+		const theirs = share((h) => Math.abs(Math.round(h.g * 10) / 10) < 10);
+		const edge = share((h) => { const v = Math.abs(Math.round(h.g * 10) / 10); return v >= 9.5 && v < 10; });
+		assert.ok(Math.abs(theirs - review[sym]) < 0.05, `${sym}: review method gives ${theirs.toFixed(2)}, review says ${review[sym]}`);
+		assert.equal(a.scores.d30.at_par_pct, engine[sym], `${sym}: engine`);
+		// The whole difference is the hours displayed as 0.10% (9.5 <= |gap| < 10 bp), less the rounding down
+		assert.ok(Math.abs(theirs - edge - a.scores.d30.at_par_pct) < 0.1, `${sym}: ${theirs} - ${edge} vs ${a.scores.d30.at_par_pct}`);
+	}
+	// Ranks follow the same order; the pair is not ranked
+	assert.deepEqual(order.map((sym) => r.assets[sym].scores.rank), order.map((_, i) => i + 1));
+	assert.equal(r.assets.USDC.scores.rank, null);
+	assert.equal(r.assets.USDT.scores.rank, null);
+	// Estimated fair-value history carries the tag
+	assert.deepEqual(['bSOL', 'JupSOL', 'INF', 'JitoSOL', 'mSOL'].map((sym) => r.assets[sym].scores.estimated), [true, true, true, false, false]);
 });
 
 /** @param {number} x @param {number} [d] */

@@ -1,12 +1,13 @@
-// Writes the committed fallback snapshot: src/lib/server/snapshot/{assets,events,asset-<SYMBOL>}.json, from LIVE data
-// plus bundle.json, the raw data (needs COINGECKO_API_KEY; optional SOLANA_RPC_URL; about 115 CoinGecko calls). The server serves these, flagged stale, if CoinGecko fails.
+// Writes the committed fallback snapshot: src/lib/server/snapshot/bundle.json (the raw data of the 97-day window) and live.json (the
+// live-table inputs: pools/multi, simple/price, supply), from LIVE data (needs COINGECKO_API_KEY; optional SOLANA_RPC_URL; about 115
+// CoinGecko calls). If CoinGecko fails, the server computes the pages from these two files with the same engine, flagged stale.
 //   npm run snapshot              live data
-//   npm run snapshot -- --fixtures  from tests/fixtures (offline; stamped source "fixtures")
+//   npm run snapshot -- --fixtures  from tests/fixtures (offline)
 // The key is read from the environment and never printed.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SYMBOLS } from '../src/lib/peg/registry.js';
+import { SYMBOLS, allPools } from '../src/lib/peg/registry.js';
 import { createGet } from '../src/lib/server/client.js';
 import { createLiveSource } from '../src/lib/server/live-source.js';
 import { compactBundle } from '../src/lib/server/bundle-snapshot.js';
@@ -27,18 +28,24 @@ else {
 	process.on('exit', () => console.log(`CoinGecko requests sent: ${get.stats.network}`));
 }
 
-// No snapshot loader and no deadline: a failure must stop the script, never write a stale file
-const svc = createService({ source, deadlineMs: 5 * 60_000 });
 fs.mkdirSync(out, { recursive: true });
-const write = (name, body) => {
-	if (body.stale) throw new Error(`${name} came back stale`);
-	fs.writeFileSync(path.join(out, `${name}.json`), JSON.stringify(body));
-	console.log(`wrote ${name}.json (${(JSON.stringify(body).length / 1024).toFixed(0)} KB)`);
+const bundle = await source.loadBundle(SYMBOLS, WINDOW);
+// A snapshot with a missing source would be served for weeks: refuse it
+if (bundle.degraded?.length) throw new Error(`not writing a snapshot: ${bundle.degraded.join(', ')} failed`);
+const live = await source.loadLive();
+if (live.degraded?.length) throw new Error(`not writing a snapshot: ${live.degraded.join(', ')} failed`);
+const want = new Set(allPools().map((p) => p.address));
+// Only the fields the API reads, so the file stays small
+const trimmed = {
+	fetched_at: Math.floor(Date.now() / 1000),
+	poolsMulti: { data: (live.poolsMulti?.data ?? []).filter((d) => want.has(d.attributes?.address)).map((d) => ({ attributes: { address: d.attributes.address, base_token_price_quote_token: d.attributes.base_token_price_quote_token, quote_token_price_base_token: d.attributes.quote_token_price_base_token, reserve_in_usd: d.attributes.reserve_in_usd, volume_usd: { h1: d.attributes.volume_usd?.h1, h24: d.attributes.volume_usd?.h24 } }, relationships: { base_token: { data: { id: d.relationships?.base_token?.data?.id } } } })) },
+	simplePrice: live.simplePrice,
+	supply: live.supply
 };
-// The raw data behind them: the live source starts from this on a cold start and fetches only the hours after `now`
-const bundle = compactBundle(await source.loadBundle(SYMBOLS, WINDOW));
-fs.writeFileSync(path.join(out, 'bundle.json'), JSON.stringify(bundle));
-console.log(`wrote bundle.json (${(JSON.stringify(bundle).length / 1024).toFixed(0)} KB)`);
-write('assets', await svc.assets());
-write('events', await svc.events());
-for (const s of SYMBOLS) write(`asset-${s}`, await svc.asset(s));
+fs.writeFileSync(path.join(out, 'bundle.json'), JSON.stringify(compactBundle(bundle)));
+fs.writeFileSync(path.join(out, 'live.json'), JSON.stringify(trimmed));
+console.log('wrote bundle.json and live.json');
+// Check: the server can answer from them
+const svc = createService({ source: null, snapshot: async (n) => JSON.parse(fs.readFileSync(path.join(out, `${n}.json`), 'utf8')) });
+const a = await svc.assets();
+console.log(`snapshot answers: ${a.assets.length} assets, ${(await svc.events()).events.length} events, as of ${new Date(a.as_of * 1000).toISOString()}`);

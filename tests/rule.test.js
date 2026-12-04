@@ -138,8 +138,8 @@ test('the partial current hour never creates an event but is returned for the li
 	assert.equal(r.partial?.flagged, true);
 });
 
-test('severity: below 2x T wobble, 2x to 5x depeg, above 5x (or 100 bp) major', () => {
-	assert.equal(severity(-29.9, 15), 'wobble');
+test('severity: below 2x T minor, 2x to 5x depeg, above 5x (or 100 bp) major', () => {
+	assert.equal(severity(-29.9, 15), 'minor');
 	assert.equal(severity(-30, 15), 'depeg');
 	assert.equal(severity(75, 15), 'depeg');
 	assert.equal(severity(-76, 15), 'major');
@@ -172,7 +172,7 @@ test('near misses never overlap an event and the engine returns them per asset',
 		total += a.misses.length;
 		for (const m of a.misses) {
 			assert.ok(!a.events.some((e) => m.start >= e.start && m.start < e.end), `${a.symbol} ${m.start}`);
-			assert.ok(['too_short', 'pools_disagree', 'below_volume_floor'].includes(m.reason));
+			assert.ok(['too_short', 'pools_disagree', 'below_volume_floor', 'alone_below_solo_floor', 'thin_volume'].includes(m.reason));
 		}
 	}
 	assert.ok(total > 0);

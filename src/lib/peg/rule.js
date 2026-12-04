@@ -58,6 +58,7 @@ export function consensus(rows, C = RULE) {
  * @property {number} peak_t
  * @property {number} usd_volume
  * @property {number} max_pools
+ * @property {number} max_agreeing the most pools that agreed in one qualifying hour
  * @property {'multi_pool' | 'single_pool'} confidence
  * @property {'below' | 'above'} direction
  * @property {{ address: string, dex: string }[]} pools pools that were beyond T on the event's side in at least one qualifying hour
@@ -147,6 +148,8 @@ export function analyze(rows, cfg, { asOfHour = Infinity, C = RULE } = {}) {
 				peak_t: peak.t,
 				usd_volume: Math.round(e.pts.reduce((a, x) => a + x.v, 0)),
 				max_pools: Math.max(...e.pts.map((x) => x.n)),
+				// the most pools that agreed in any one qualifying hour (not every hour had them all)
+				max_agreeing: Math.max(...e.pts.map((x) => x.agree.length)),
 				confidence: e.pts.some((x) => x.n >= 2) ? 'multi_pool' : 'single_pool',
 				direction: peak.dev < 0 ? 'below' : 'above',
 				pools: [...pools].map(([address, dex]) => ({ address, dex })),
@@ -157,13 +160,13 @@ export function analyze(rows, cfg, { asOfHour = Infinity, C = RULE } = {}) {
 }
 
 /**
- * Severity label of an event: peak below 2x T "wobble", 2x to 5x "depeg", above 5x (or above 100 bp) "major".
- * @param {number} peakBp @param {number} T @returns {'wobble' | 'depeg' | 'major'}
+ * Severity label of an event (the UI words: Minor event, Depeg, Major depeg): peak below 2x T "minor", 2x to 5x "depeg", above 5x (or above 100 bp) "major".
+ * @param {number} peakBp @param {number} T @returns {'minor' | 'depeg' | 'major'}
  */
 export function severity(peakBp, T) {
 	const a = Math.abs(peakBp);
 	if (a > 5 * T || a > 100) return 'major';
-	return a < 2 * T ? 'wobble' : 'depeg';
+	return a < 2 * T ? 'minor' : 'depeg';
 }
 
 /**
@@ -175,8 +178,10 @@ export function severity(peakBp, T) {
  * @property {number} gap_at_peak_bp
  * @property {number} baseline_bp
  * @property {'below' | 'above'} direction
- * @property {'too_short' | 'pools_disagree' | 'below_volume_floor'} reason
- * @property {number} needed the rule's requirement the group failed: hours (too_short), pools (pools_disagree), USD per pool-hour (below_volume_floor)
+ * @property {'too_short' | 'pools_disagree' | 'below_volume_floor' | 'alone_below_solo_floor' | 'thin_volume'} reason
+ * @property {number} needed the rule's requirement the group failed: hours (too_short), pools (pools_disagree), USD per pool-hour
+ *   (below_volume_floor: no pool reached $250), USD for a lone pool (alone_below_solo_floor: exactly one pool reached $250, under the
+ *   $1,000 a lone pool needs), or the lone-pool $1,000 for `thin_volume` (consecutive hours of both kinds)
  * @property {number} pools eligible pools in the peak hour (0 when none was eligible)
  * @property {number} usd_volume USD traded in the group
  */
@@ -186,7 +191,9 @@ export function severity(peakBp, T) {
  * hours or events `analyze` returns.
  * - `too_short`: qualifying hours, but fewer than D in a row (needs D);
  * - `pools_disagree`: the consensus was past T but fewer than min(2, pools) pools were (needs 2);
- * - `below_volume_floor`: a pool closed past T from its asset's baseline in an hour where no pool reached the volume floor (needs $250).
+ * - `below_volume_floor`: a pool closed past T from its asset's baseline in an hour where no pool reached the volume floor (needs $250);
+ * - `alone_below_solo_floor`: the same, in an hour where exactly one pool reached $250 but not the $1,000 a lone pool needs;
+ * - `thin_volume`: consecutive hours of the two kinds above (one group, one sentence that names both floors).
  * @param {Row[]} rows @param {ReturnType<typeof analyze>} res @param {{ T: number, D?: number }} cfg
  * @param {{ asOfHour?: number, C?: typeof RULE }} [opts]
  * @returns {NearMiss[]}
@@ -214,7 +221,9 @@ export function nearMisses(rows, res, cfg, { asOfHour = Infinity, C = RULE } = {
 		const off = r.items.filter((i) => Number.isFinite(i.g) && Math.abs(i.g) <= C.MAX_PLAUSIBLE_BP && i.v >= 1 && Math.abs(i.g - b) >= cfg.T);
 		if (!off.length) continue;
 		const top = off.reduce((a, i) => (Math.abs(i.g - b) > Math.abs(a.g - b) ? i : a));
-		pts.push({ t: r.t, dev: top.g - b, base: b, g: top.g, reason: 'below_volume_floor', n: 0, v: off.reduce((s, i) => s + i.v, 0) });
+		// No consensus means either no pool reached $250, or exactly one did and it was under the $1,000 a lone pool needs
+		const floorOk = r.items.filter((i) => Number.isFinite(i.g) && Math.abs(i.g) <= C.MAX_PLAUSIBLE_BP && i.v >= C.POOL_MIN_USD).length;
+		pts.push({ t: r.t, dev: top.g - b, base: b, g: top.g, reason: floorOk === 1 ? 'alone_below_solo_floor' : 'below_volume_floor', n: 0, v: off.reduce((s, i) => s + i.v, 0) });
 	}
 	pts.sort((a, b) => a.t - b.t);
 	/** @type {(typeof pts)[]} */
@@ -223,14 +232,17 @@ export function nearMisses(rows, res, cfg, { asOfHour = Infinity, C = RULE } = {
 		const g = groups.at(-1);
 		const last = g?.at(-1);
 		const gapOk = last && (last.reason === 'too_short' ? (p.t - last.t) / H <= C.CLUSTER_GAP_HOURS + 1 : p.t - last.t <= H);
-		if (g && last && last.reason === p.reason && Math.sign(last.dev) === Math.sign(p.dev) && gapOk) g.push(p);
+		const family = (/** @type {string} */ r) => (r === 'alone_below_solo_floor' ? 'below_volume_floor' : r);
+		if (g && last && family(last.reason) === family(p.reason) && Math.sign(last.dev) === Math.sign(p.dev) && gapOk) g.push(p);
 		else groups.push([p]);
 	}
 	return groups
 		.filter((g) => g[0].reason !== 'too_short' || g.length < D)
 		.map((g) => {
 			const peak = g.reduce((a, x) => (Math.abs(x.dev) > Math.abs(a.dev) ? x : a));
-			const reason = g[0].reason;
+			const kinds = new Set(g.map((x) => x.reason));
+			/** @type {NearMiss['reason']} */
+			const reason = kinds.size > 1 ? 'thin_volume' : g[0].reason;
 			return {
 				start: g[0].t,
 				end: /** @type {{ t: number }} */ (g.at(-1)).t + H,
@@ -240,7 +252,7 @@ export function nearMisses(rows, res, cfg, { asOfHour = Infinity, C = RULE } = {
 				baseline_bp: +peak.base.toFixed(1),
 				direction: peak.dev < 0 ? 'below' : 'above',
 				reason,
-				needed: reason === 'too_short' ? D : reason === 'pools_disagree' ? 2 : C.POOL_MIN_USD,
+				needed: reason === 'too_short' ? D : reason === 'pools_disagree' ? 2 : reason === 'below_volume_floor' ? C.POOL_MIN_USD : C.SOLO_MIN_USD,
 				pools: peak.n,
 				usd_volume: Math.round(g.reduce((s, x) => s + x.v, 0))
 			};

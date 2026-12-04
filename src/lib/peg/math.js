@@ -44,3 +44,16 @@ export function round(x, digits = 1) {
 
 /** Hour start (unix s) containing `t` */
 export const hourOf = (/** @type {number} */ t) => Math.floor(t / H) * H;
+
+/** Par: |gap| under 0.10 %, i.e. under 10 bp. */
+export const PAR_BP = 10;
+
+/**
+ * |gap| in whole basis points as it is displayed: the API serves gaps at 0.1 bp and the pages print a percent with two decimals
+ * (whole bp), rounding half away from zero. Zones and the hours-at-par score are decided on this value, so "−0.10%" never sits
+ * beside a Par chip. @param {number} bp
+ */
+export const shownAbsBp = (bp) => Math.round(Math.abs(round(bp, 1)) + 1e-9);
+
+/** The Par zone (and an hour at par), decided on the displayed value. @param {number} bp */
+export const atPar = (bp) => shownAbsBp(bp) < PAR_BP;

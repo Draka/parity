@@ -8,7 +8,7 @@ import { attributePairEvent, commonMode, overlapsCommonMode } from './pair.js';
 import { eurUsd, hourMap, ref } from './refs.js';
 import { analyze, consensus, nearMisses, severity } from './rule.js';
 import { buildRows, candleMap } from './series.js';
-import { rankStability, stabilityScore } from './score.js';
+import { atParScore, rankAtPar } from './score.js';
 
 /**
  * Raw data the engine needs. Everything is plain JSON: the live source, the fixtures source and the snapshot tool all produce it.
@@ -20,10 +20,11 @@ import { rankStability, stabilityScore } from './score.js';
  * @property {[number, number][]} [marinade] exact mSOL rate points
  * @property {import('./fair.js').ChainRaw} [chain] raw on-chain reads
  * @property {{ usdc: [number, number][], usdt: [number, number][] }} [offchainUsd] CoinGecko hourly USD prices of USDC and USDT (pair attribution)
+ * @property {string[]} [degraded] free sources that failed this time ('jito', 'marinade', 'rpc'): only the fields that need them are missing
  */
 
 /**
- * @typedef {import('./rule.js').PegEvent & { id: string, symbol: string, severity: 'wobble' | 'depeg' | 'major', T: number, episode: string | null, annotations: { code: string, [k: string]: any }[] }} AssetEvent
+ * @typedef {import('./rule.js').PegEvent & { id: string, symbol: string, severity: 'minor' | 'depeg' | 'major', T: number, estimated: boolean, episode: string | null, annotations: { code: string, [k: string]: any }[] }} AssetEvent
  */
 
 /** Events of LSTs that start within 3 hours of one another belong to one market-wide episode. @param {AssetEvent[]} events */
@@ -47,6 +48,26 @@ export function groupEpisodes(events) {
 }
 
 /**
+ * An asset that cannot be measured this time (an LST whose on-chain fair value or history could not be read): no reading, no scores,
+ * no events, and a note that says why. Never a guess. @param {import('./registry.js').AssetDef} asset @param {string} why
+ */
+function unmeasured(asset, why) {
+	return {
+		symbol: asset.symbol,
+		rows: [],
+		events: [],
+		misses: [],
+		ref_usd: null,
+		live: null,
+		state: 'unknown',
+		scores: null,
+		fair: null,
+		notes: notesFor(asset.symbol, { fairDegraded: why }),
+		model: null
+	};
+}
+
+/**
  * @param {Bundle} bundle
  * @param {{ days?: number, warmupDays?: number, symbols?: string[] }} [opts] `days` = window shown; the baseline needs `warmupDays` before it
  */
@@ -63,16 +84,27 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 	};
 	const candles = new Map(Object.entries(bundle.pools).map(([addr, list]) => [addr, candleMap(list)]));
 
-	// Fair-rate models. JitoSOL first: the back-projection of bSOL, JupSOL and INF uses its trailing growth.
+	// Fair-rate models. Exact history first (JitoSOL from Jito Kobe, mSOL from Marinade); the back-projection of the others uses the
+	// trailing growth of JitoSOL (mSOL if the Jito history is missing). Without the on-chain read there is no fair value at all, and
+	// those LSTs are reported with no reading rather than guessed.
 	const now_ = bundle.chain ? decodeFairNow(bundle.chain) : null;
 	/** @type {Record<string, import('./fair.js').FairModel>} */
 	const fair = {};
+	/** @type {Record<string, string>} why an LST has no fair model, or an estimated one where history should be exact */
+	const fairWhy = {};
 	if (now_) {
-		const jito = buildFairModel({ exact: bundle.jito ?? null, rateNow: now_.JitoSOL.rate, now: now_.JitoSOL.at, jito: null });
-		fair.JitoSOL = jito;
-		if (bundle.marinade) fair.mSOL = buildFairModel({ exact: bundle.marinade, rateNow: now_.mSOL.rate, now: now_.mSOL.at, jito: null });
-		for (const s of ['bSOL', 'JupSOL', 'INF', ...(bundle.marinade ? [] : ['mSOL'])]) fair[s] = buildFairModel({ exact: null, rateNow: now_[s].rate, now: now_[s].at, jito });
-	}
+		/** @type {Record<string, [number, number][] | undefined>} */
+		const exact = { JitoSOL: bundle.jito, mSOL: bundle.marinade };
+		for (const s of ['JitoSOL', 'mSOL']) if (exact[s]?.length) fair[s] = buildFairModel({ exact: /** @type {[number, number][]} */ (exact[s]), rateNow: now_[s].rate, now: now_[s].at, jito: null });
+		const growthFrom = fair.JitoSOL ?? fair.mSOL ?? null;
+		for (const s of ['JitoSOL', 'mSOL', 'bSOL', 'JupSOL', 'INF']) {
+			if (fair[s]) continue;
+			if (growthFrom) {
+				fair[s] = buildFairModel({ exact: null, rateNow: now_[s].rate, now: now_[s].at, jito: growthFrom });
+				if (s === 'JitoSOL' || s === 'mSOL') fairWhy[s] = 'history_source_failed';
+			} else fairWhy[s] = 'history_source_failed';
+		}
+	} else for (const s of ['JitoSOL', 'mSOL', 'bSOL', 'JupSOL', 'INF']) fairWhy[s] = 'chain_read_failed';
 
 	/** @type {Map<number, number>} */
 	let pyusdGap = new Map();
@@ -81,7 +113,10 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 	/** @type {Record<string, Map<number, number>>} */
 	const devByAsset = {};
 	for (const asset of ASSETS.filter((a) => want.includes(a.symbol))) {
-		if (asset.cls === 'lst' && !fair[asset.symbol]) continue;
+		if (asset.cls === 'lst' && !fair[asset.symbol]) {
+			assets[asset.symbol] = unmeasured(asset, fairWhy[asset.symbol] ?? 'chain_read_failed');
+			continue;
+		}
 		const model = fair[asset.symbol] ?? null;
 		const gapMap = pyusdGap;
 		const rows = buildRows(asset, candles, { refs, fair: model, pyusdGapBp: (t) => gapMap.get(t) ?? 0 }, start, endHour);
@@ -103,7 +138,7 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 		/** @type {AssetEvent[]} */
 		const events = res.events
 			.filter((e) => e.end > shownFrom)
-			.map((e) => ({ ...e, id: `${asset.symbol}-${e.start}`, symbol: asset.symbol, severity: severity(e.peak_bp, asset.T), T: asset.T, episode: null, annotations: [] }));
+			.map((e) => ({ ...e, id: `${asset.symbol}-${e.start}`, symbol: asset.symbol, severity: severity(e.peak_bp, asset.T), T: asset.T, estimated: !!model?.estimated, episode: null, annotations: [] }));
 		const misses = nearMisses(rows, res, asset, { asOfHour: endHour })
 			.filter((m) => m.end > shownFrom)
 			.map((m) => ({ ...m, id: `${asset.symbol}-nm-${m.start}`, symbol: asset.symbol, T: asset.T }));
@@ -118,23 +153,29 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 			const g = model ? (median(liveCons.el.map((i) => /** @type {number} */ (i.p))) / model.rateNow - 1) * 1e4 : liveCons.g;
 			const base = res.partial ? res.partial.base : res.baselineNow;
 			const dev = base === null || base === undefined ? null : g - base;
+			// The reading is as fresh as the hour's CLOSE (start + 1 h) for a complete hour, and as the fetch for the open hour. The
+			// service re-ages it when it answers, so a cached or saved result never claims to be fresher than it is.
+			const readAt = latestHour.partial ? now : liveCons.t + H;
 			live = {
 				t: liveCons.t,
 				partial: latestHour.partial,
-				age_hours: round((now - liveCons.t) / H, 1),
+				read_at: readAt,
+				age_hours: round(Math.max(0, now - readAt) / H, 2),
 				gap_bp: round(g, 1),
 				baseline_bp: base === null || base === undefined ? null : round(base, 1),
 				deviation_bp: dev === null ? null : round(dev, 1),
 				pools: liveCons.el.length,
+				pools_listed: asset.pools.length,
 				usd_volume: Math.round(liveCons.v),
 				fair_rate: model ? model.rateNow : null
 			};
 		}
+		// "event" only with an event (D qualifying hours) open. A flagged open hour, or a complete hour past T from its normal, is "watch".
 		const ongoing = events.some((e) => e.ongoing);
-		const stale = !live || live.age_hours > 6;
-		const state = stale ? 'unknown' : ongoing || res.partial?.flagged ? 'event' : live.deviation_bp !== null && Math.abs(live.deviation_bp) >= asset.T ? 'watch' : 'normal';
-		const s30 = stabilityScore(res.hours, { T: asset.T, days: 30, endHour });
-		const s90 = stabilityScore(res.hours, { T: asset.T, days: 90, endHour });
+		const past = live && live.deviation_bp !== null && Math.abs(live.deviation_bp) >= asset.T;
+		const state = !live ? 'unknown' : ongoing ? 'event' : res.partial?.flagged || past ? 'watch' : 'normal';
+		const s30 = atParScore(res.hours, { days: 30, endHour });
+		const s90 = atParScore(res.hours, { days: 90, endHour });
 		assets[asset.symbol] = {
 			symbol: asset.symbol,
 			rows: shown,
@@ -147,15 +188,15 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 			})(),
 			live,
 			state,
-			scores: { d30: s30, d90: s90, rank: /** @type {number | null} */ (null) },
-			fair: model && { kind: model.kind, estimated: model.estimated, rate_now: model.rateNow, read_at: model.now, growth_per_year: model.growth ?? null, error_band: model.estimated ? estimateBand(days) : null },
-			notes: notesFor(asset.symbol, { coverage90: s90.coverage }),
+			scores: { d30: s30, d90: s90, rank: /** @type {number | null} */ (null), estimated: !!model?.estimated },
+			fair: model && { kind: model.kind, estimated: model.estimated, rate_now: model.rateNow, read_at: model.now, growth_per_year: model.growth ?? null, error_band: model.estimated ? estimateBand(days) : null, degraded: fairWhy[asset.symbol] ?? null },
+			notes: notesFor(asset.symbol, { coverage90: s90.coverage, fairDegraded: fairWhy[asset.symbol] ?? null }),
 			model
 		};
 	}
 
-	const ranks = rankStability(Object.values(assets).map((a) => ({ symbol: a.symbol, s90: a.scores.d90 })));
-	for (const a of Object.values(assets)) a.scores.rank = ranks.get(a.symbol) ?? null;
+	const ranks = rankAtPar(Object.values(assets).filter((a) => a.scores).map((a) => ({ symbol: a.symbol, s30: a.scores.d30 })));
+	for (const a of Object.values(assets)) if (a.scores) a.scores.rank = ranks.get(a.symbol) ?? null;
 
 	// Pair attribution and common-mode annotations
 	const off = bundle.offchainUsd ? { usdc: hourMap(bundle.offchainUsd.usdc), usdt: hourMap(bundle.offchainUsd.usdt) } : null;
@@ -174,5 +215,5 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 	}
 	groupEpisodes(events);
 	events.sort((a, b) => b.start - a.start || a.symbol.localeCompare(b.symbol));
-	return { asOf: now, endHour, days, assets, events, commonMode: modes };
+	return { asOf: now, endHour, days, assets, events, commonMode: modes, degraded: bundle.degraded ?? [] };
 }

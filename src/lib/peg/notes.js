@@ -52,7 +52,7 @@ const STATIC = {
 
 /**
  * @param {string} symbol
- * @param {{ coverage90?: number | null }} [dyn] computed facts that add notes
+ * @param {{ coverage90?: number | null, fairDegraded?: string | null }} [dyn] computed facts that add notes
  * @returns {Note[]}
  */
 export function notesFor(symbol, dyn = {}) {
@@ -60,6 +60,10 @@ export function notesFor(symbol, dyn = {}) {
 	const out = [...(STATIC[symbol] ?? [])];
 	if (typeof dyn.coverage90 === 'number' && dyn.coverage90 < 0.3)
 		out.push({ code: 'low_coverage', severity: /** @type {const} */ ('caution'), text: `Only ${Math.round(dyn.coverage90 * 100)}% of the last 90 days has a usable consensus, so this asset is not ranked.` });
+	if (dyn.fairDegraded === 'chain_read_failed')
+		out.unshift({ code: 'fair_unavailable', severity: 'caution', text: 'The on-chain fair value could not be read (Solana RPC did not answer), so there is no reading for this hour. Nothing is guessed.' });
+	else if (dyn.fairDegraded === 'history_source_failed')
+		out.unshift({ code: 'fair_history_unavailable', severity: 'caution', text: 'The exact fair-value history could not be fetched (Jito or Marinade API did not answer): history is back-projected from today’s exact rate for now, or missing if neither history answered.' });
 	out.push(DEX, CALIBRATED);
 	return out;
 }
