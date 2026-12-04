@@ -1,0 +1,12 @@
+{
+	"extends": "$app/tsconfig",
+	"compilerOptions": {
+		"allowJs": true,
+		"checkJs": true,
+		"resolveJsonModule": true,
+		"skipLibCheck": true,
+		"strict": true,
+		"moduleResolution": "bundler"
+	},
+	"exclude": ["node_modules", ".svelte-kit/output", ".vercel", "tools/probe", ".impeccable", "design", "tests/fixtures"]
+}

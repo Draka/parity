@@ -1,0 +1,35 @@
+{
+	"name": "parity",
+	"version": "0.1.0",
+	"private": true,
+	"engines": {
+		"node": ">=22"
+	},
+	"type": "module",
+	"imports": {
+		"#lib/*": "./src/lib/*"
+	},
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"preview": "vite preview",
+		"prepare": "svelte-kit sync || echo ''",
+		"check": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide && svelte-kit sync && svelte-check",
+		"test": "node --test tests/",
+		"report": "node tools/report.mjs",
+		"snapshot": "node --env-file-if-exists=.env tools/snapshot.mjs"
+	},
+	"devDependencies": {
+		"@inlang/paraglide-js": "^3.2.2",
+		"@sveltejs/adapter-vercel": "^7.0.5",
+		"@sveltejs/kit": "^3.4.1",
+		"@sveltejs/vite-plugin-svelte": "^7.3.2",
+		"@tailwindcss/vite": "^4.3.5",
+		"@types/node": "^26.6.11",
+		"svelte": "^5.59.2",
+		"svelte-check": "^4.7.9",
+		"tailwindcss": "^4.3.5",
+		"typescript": "^6.0.3",
+		"vite": "^8.4.1"
+	}
+}

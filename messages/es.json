@@ -1,0 +1,6 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"app_name": "Parity",
+	"debug_title": "Motor de datos de Parity",
+	"debug_lede": "Monitor de paridad de 12 activos en Solana. Datos: CoinGecko API (onchain / GeckoTerminal), Solana RPC, APIs de Jito Kobe y Marinade."
+}

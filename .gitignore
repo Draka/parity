@@ -7,3 +7,7 @@ node_modules/
 key.txt
 helius.txt
 tests/screenshots/
+src/lib/paraglide/
+project.inlang/cache/
+build/
+.DS_Store

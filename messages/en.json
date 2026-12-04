@@ -1,0 +1,6 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"app_name": "Parity",
+	"debug_title": "Parity data engine",
+	"debug_lede": "Peg monitor for 12 Solana assets. Data: CoinGecko API (onchain / GeckoTerminal), Solana RPC, Jito Kobe and Marinade APIs."
+}
