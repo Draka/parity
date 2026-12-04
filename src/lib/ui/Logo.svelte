@@ -1,0 +1,1 @@
+<svg viewBox="0 0 26 26" width="26" height="26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="var(--color-text)" /><rect x="6" y="8.6" width="14" height="3.2" rx="1.6" fill="var(--color-background)" /><rect x="7.6" y="14.4" width="14" height="3.2" rx="1.6" fill="var(--color-background)" /></svg>
