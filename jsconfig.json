@@ -8,5 +8,5 @@
 		"strict": true,
 		"moduleResolution": "bundler"
 	},
-	"exclude": ["node_modules", ".svelte-kit/output", ".vercel", "tools/probe", ".impeccable", "design", "tests/fixtures"]
+	"exclude": ["node_modules", ".svelte-kit/output", ".vercel", "tools/probe", ".impeccable", "design", "tests", "tools"]
 }

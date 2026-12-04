@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { allPools } from '../../src/lib/peg/registry.js';
+import { ASSETS, allPools } from '../../src/lib/peg/registry.js';
 import { jitoPoints, marinadePoints } from '../../src/lib/peg/fair.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures');
@@ -61,3 +61,19 @@ export function fixtureLive() {
 
 /** The phase 0 reference output of the rule (docs/DATA.md 3.3). */
 export const referenceEvents = () => read('_derived/events_rule_v1.json');
+
+/** A service Source answering from the fixtures (the engine only reads the pools of the requested symbols). @returns {import('../../src/lib/server/service.js').Source} */
+export function createFixtureSource() {
+	return {
+		name: 'fixtures',
+		async loadBundle(symbols) {
+			const pools = allPools().filter((p) => symbols.some((s) => ASSETS.find((a) => a.symbol === s)?.pools.some((q) => q.address === p.address)));
+			return fixtureBundle({ pools: pools.map((p) => p.address) });
+		},
+		async loadLive() {
+			const l = fixtureLive();
+			const b = fixtureBundle({ pools: [] });
+			return { ...l, supply: b.chain?.supply };
+		}
+	};
+}
