@@ -5,11 +5,10 @@
 	import { page } from '$app/state';
 	import Mini from '#lib/charts/Mini.svelte';
 	import Ruler from '#lib/charts/Ruler.svelte';
-	import { clock, day, daysBetween, duration, fixed, gap as fmtGap, num, short, stamp, usd as fmtUsd, whenShort, priceInRef, dollars } from '#lib/format.js';
+	import { clock, day, daysBetween, duration, fixed, gap as fmtGap, absPct, stamp, usd as fmtUsd, whenShort, priceInRef, dollars } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { pl } from '#lib/phrase.js';
-	import { GROUPS, GROUP_KEY, eventLine, groupName, measuredAgainst, missText, missWord, slug, stateOf } from '#lib/view.js';
-	import { ASSETS } from '#lib/peg/registry.js';
+	import { GROUP_KEY, atUsualBasis, eventLine, heroCounts, missText, missWord, parPct, refCell, slug, stateOf } from '#lib/view.js';
 	import Est from '#lib/ui/Est.svelte';
 	import Glyph from '#lib/ui/Glyph.svelte';
 	import Seg from '#lib/ui/Seg.svelte';
@@ -22,39 +21,38 @@
 	const a = $derived(data.assets);
 	const ev = $derived(data.events);
 	const show = $derived(page.url.searchParams.get('show') ?? 'all');
-	const sort = $derived(page.url.searchParams.get('sort') === 'stability' ? 'stability' : 'gap');
+	const sort = $derived(page.url.searchParams.get('sort') === 'atpar' ? 'atpar' : 'gap');
 	const asOf = $derived(a.as_of);
 
 	const rows = $derived(
 		a.assets.map((/** @type {any} */ x) => ({ ...x, st: stateOf(x), est: !!x.fair?.estimated, gapPct: x.live ? x.live.gap_bp / 100 : null }))
 	);
-	const counts = $derived({
-		par: rows.filter((/** @type {any} */ r) => r.st === 'par').length,
-		drift: rows.filter((/** @type {any} */ r) => ['drift', 'strain', 'break'].includes(r.st)).length,
-		event: rows.filter((/** @type {any} */ r) => r.st === 'event').length,
-		stale: rows.filter((/** @type {any} */ r) => r.st === 'stale').length
-	});
+	const counts = $derived(heroCounts(rows));
+	const usdc = $derived(rows.find((/** @type {any} */ r) => r.symbol === 'USDC'));
+	const usdt = $derived(rows.find((/** @type {any} */ r) => r.symbol === 'USDT'));
+	// The table counts USDC/USDT once: one pair row, read as USDC priced in USDT
+	const units = $derived(rows.filter((/** @type {any} */ r) => r.symbol !== 'USDT').map((/** @type {any} */ r) => (r.symbol === 'USDC' ? { ...r, pair: true } : r)));
 	const sorted = $derived(
-		[...rows]
+		[...units]
 			.filter((r) => show === 'all' || GROUP_KEY[/** @type {'lst'} */ (r.class)] === show)
-			.sort((/** @type {any} */ x, /** @type {any} */ y) => (sort === 'gap' ? Math.abs(y.live?.gap_bp ?? 0) - Math.abs(x.live?.gap_bp ?? 0) : (y.scores.d30.score ?? -1) - (x.scores.d30.score ?? -1)))
+			.sort((/** @type {any} */ x, /** @type {any} */ y) =>
+				sort === 'gap' ? Math.abs(y.live?.gap_bp ?? 0) - Math.abs(x.live?.gap_bp ?? 0) : (x.scores?.rank ?? 99) - (y.scores?.rank ?? 99)
+			)
 	);
-	// Steadiest, last 30 days: the 30-day score, coverage under 30 % is not ranked
-	const ranked = $derived(
-		rows
-			.filter((/** @type {any} */ r) => r.scores.d30.score !== null && r.scores.d30.coverage >= 0.3)
-			.sort((/** @type {any} */ x, /** @type {any} */ y) => y.scores.d30.score - x.scores.d30.score || x.scores.d30.p95_abs_dev_bp - y.scores.d30.p95_abs_dev_bp)
-	);
+	// Most often at par, last 30 days: the engine's rank (coverage under 30 % and the USDC/USDT pair are not ranked)
+	const ranked = $derived(rows.filter((/** @type {any} */ r) => r.scores?.rank).sort((/** @type {any} */ x, /** @type {any} */ y) => x.scores.rank - y.scores.rank));
 	const events = $derived(ev.events);
 	const lastEvent = $derived(events[0] ?? null);
+	const lastConfident = $derived(events.find((/** @type {any} */ e) => e.confidence === 'multi_pool') ?? null);
 	const evOf = (/** @type {string} */ s) => events.filter((/** @type {any} */ e) => e.symbol === s).map((/** @type {any} */ e) => ({ start: e.start, end: e.end }));
-	const poolsLiq = (/** @type {any} */ r) => r.pools.reduce((/** @type {number} */ s, /** @type {any} */ p) => s + (p.liquidity_usd ?? 0), 0);
 	const filters = $derived([{ v: 'all', l: m.filter_all() }, { v: 'usd', l: m.filter_usd() }, { v: 'eur', l: m.filter_eur() }, { v: 'btc', l: m.filter_btc() }, { v: 'sol', l: m.filter_sol() }]);
 	const link = (/** @type {Record<string, string>} */ o) => {
 		const u = new URL(page.url.href);
 		for (const [k, v] of Object.entries(o)) v === 'all' || v === 'gap' ? u.searchParams.delete(k) : u.searchParams.set(k, v);
 		return u.pathname + u.search + '#all';
 	};
+	// A common-mode run in the last 48 hours: the dollar stables moved together, so USDC itself may have moved
+	const commonNow = $derived((a.common_mode ?? []).some((/** @type {any} */ c) => c.end >= asOf - 48 * 3600));
 
 	// Fresh data every 5 minutes while the page is open; the server caches, so this is cheap
 	onMount(() => {
@@ -62,9 +60,13 @@
 		return () => clearInterval(id);
 	});
 	const priceCell = (/** @type {any} */ r) => (r.price ? (r.price.usd ? dollars(r.price.usd, r.price.unit === 'BTC' ? 0 : r.price.unit === 'EUR' ? 4 : 2) : priceInRef(r.price)) : '—');
-	const lastEv = (/** @type {any} */ r) => r.last_event;
 	const rowSpark = (/** @type {any} */ r) => r.spark ?? [];
-	const stabText = (/** @type {any} */ r, /** @type {'d30' | 'd90'} */ k) => (r.scores[k].score === null ? '—' : num(r.scores[k].score));
+	const parText = (/** @type {any} */ r, /** @type {'d30' | 'd90'} */ k) => (r.scores ? parPct(r.scores[k].at_par_pct) : '—');
+	const liqText = (/** @type {any} */ r) => (r.liquidity_usd === null ? '—' : fmtUsd(r.liquidity_usd));
+	const liqWhy = (/** @type {any} */ r) => (r.unknown?.liquidity === 'pools_unavailable' ? m.unknown_pools_live() : r.unknown?.liquidity ? m.unknown_pool_liq() : undefined);
+	const usdOff = (/** @type {number | null | undefined} */ v) => (v ? fixed(v, 4) : '—');
+	const showUsual = (/** @type {any} */ r) => r.live && r.live.baseline_bp !== null && ['drift', 'strain', 'basis'].includes(r.st) && atUsualBasis(r);
+	const usdQuoted = (/** @type {any} */ r) => r.symbol === 'PYUSD' || r.symbol === 'USDe';
 </script>
 
 <svelte:head><title>{m.home_title()}</title></svelte:head>
@@ -75,7 +77,9 @@
 		<p class="lede">{m.home_lede_a()} <a href="/asset/jitosol">{m.home_lede_link1()}</a>{m.home_lede_b()} <a href="/method">{m.home_lede_link2()}</a> {m.home_lede_c()}</p>
 		<p class="now">
 			<StateChip state="par" label={pl('count_par', counts.par)} />
-			<StateChip state="drift" label={pl('count_drifting', counts.drift)} />
+			{#if counts.basis}<StateChip state="drift" label={pl('count_basis', counts.basis)} />{/if}
+			{#if counts.drift}<StateChip state="drift" label={pl('count_drifting', counts.drift)} />{/if}
+			{#if counts.pairBasis}<StateChip state="basis" label={m.count_pair_basis()} />{/if}
 			{#if counts.stale}<StateChip state="stale" label={pl('count_stale', counts.stale)} />{/if}
 			<span class="count">{counts.event ? pl('count_event_open', counts.event) : m.no_event_open()}</span>
 			<span class="at">{m.as_of({ when: `${stamp(asOf)} UTC` })}</span>
@@ -86,34 +90,48 @@
 		</div>
 	</div>
 	<aside class="sheet latest" aria-labelledby="steady-h">
-		<h2 id="steady-h">{m.steadiest()} <a href="#all" style="font-weight:650">{m.ranking()}</a></h2>
+		<h2 id="steady-h">{m.most_at_par()}</h2>
 		<ol class="steady">
-			{#each ranked.slice(0, 5) as r, i (r.symbol)}
-				<li><span class="k">{i + 1}</span><a href="/asset/{slug(r.symbol)}"><b>{r.symbol}</b></a><span class="bar"><i style="width:{r.scores.d30.score}%"></i></span><span class="v">{num(r.scores.d30.score)}</span></li>
+			{#each ranked.slice(0, 5) as r (r.symbol)}
+				<li>
+					<span class="k">{r.scores.rank}</span><a href="/asset/{slug(r.symbol)}"><b>{r.symbol}</b></a><span class="bar"><i style="width:{r.scores.d30.at_par_pct}%"></i></span>
+					<span class="v">{parPct(r.scores.d30.at_par_pct)}{#if r.est}<Est />{/if}</span><span class="p">{m.p95_short({ pct: absPct(r.scores.d30.p95_abs_gap_bp / 100) })}</span>
+				</li>
 			{/each}
 			{#if ranked.length > 5}
-				<li class="gapline"></li>
 				{@const l = ranked.at(-1)}
-				<li><span class="k">{ranked.length}</span><a href="/asset/{slug(l.symbol)}"><b>{l.symbol}</b></a><span class="bar"><i style="width:{l.scores.d30.score}%"></i></span><span class="v">{num(l.scores.d30.score)}</span></li>
+				<li class="gapline"></li>
+				<li>
+					<span class="k">{l.scores.rank}</span><a href="/asset/{slug(l.symbol)}"><b>{l.symbol}</b></a><span class="bar"><i style="width:{l.scores.d30.at_par_pct}%"></i></span>
+					<span class="v">{parPct(l.scores.d30.at_par_pct)}{#if l.est}<Est />{/if}</span><span class="p">{m.p95_short({ pct: absPct(l.scores.d30.p95_abs_gap_bp / 100) })}</span>
+				</li>
 			{/if}
 		</ol>
+		<p class="lastev">{m.at_par_footer()}</p>
 		<p class="lastev">
 			{#if lastEvent}
-				{m.last_event_ago({ n: pl('days_n', daysBetween(lastEvent.end, asOf)) })} <a href="/asset/{slug(lastEvent.symbol)}#{lastEvent.id}">{lastEvent.symbol}, {day(lastEvent.start)}</a>. {pl('events_rare', events.length, { days: ev.window_days })}
+				{m.last_event_ago({ n: pl('days_n', daysBetween(lastEvent.end, asOf)) })} <a href="/asset/{slug(lastEvent.symbol)}?range=90#{lastEvent.id}">{lastEvent.symbol}, {day(lastEvent.start)}</a>{#if lastEvent.confidence === 'single_pool'}{' '}({m.last_event_low()}){/if}.
+				{#if lastEvent.confidence === 'single_pool' && lastConfident}{m.last_multi_event()} <a href="/asset/{slug(lastConfident.symbol)}?range=90#{lastConfident.id}">{lastConfident.symbol}, {day(lastConfident.start)}</a>.{/if}
+				{pl('events_rare', events.length, { days: ev.window_days })}
 			{:else}
 				{m.no_event_window({ days: ev.window_days })}
 			{/if}
-			{m.score_def()}
 		</p>
 	</aside>
 </section>
+
+{#if commonNow}<div class="banner" role="status"><b>{m.anchor_suspect()}</b><span>{m.common_mode_banner()}</span></div>{/if}
 
 <section class="sheet ruler-wrap" aria-labelledby="ruler-h">
 	<div class="ruler-head">
 		<h2 id="ruler-h">{m.ruler_title({ n: rows.length })}</h2>
 		<p>{m.ruler_note()} <a href="/method#scale">{m.ruler_link()}</a></p>
 	</div>
-	<Ruler items={rows.filter((/** @type {any} */ r) => r.live).map((/** @type {any} */ r) => ({ symbol: r.symbol, gap: r.gapPct, href: `/asset/${slug(r.symbol)}`, stale: r.st === 'stale' }))} />
+	<Ruler
+		items={units
+			.filter((/** @type {any} */ r) => r.live)
+			.map((/** @type {any} */ r) => ({ symbol: r.pair ? m.pair_ruler() : r.symbol, gap: r.gapPct, href: `/asset/${slug(r.symbol)}`, stale: r.st === 'stale', pair: !!r.pair }))}
+	/>
 </section>
 
 <div class="section-head" id="all">
@@ -134,27 +152,43 @@
 				<th class="rank">#</th><th>{m.col_asset()}</th><th class="hide-l">{m.col_measured_against()}</th><th class="r">{m.col_price()}</th>
 				<th class="r" aria-sort={sort === 'gap' ? 'descending' : undefined}><a class="thlink" href={link({ sort: 'gap' })}>{m.col_gap_now()}{#if sort === 'gap'}<ArrowDown size={12} />{/if}</a></th>
 				<th>{m.col_last_30()}</th><th class="r">{m.col_liquidity()}</th>
-				<th class="r" aria-sort={sort === 'stability' ? 'descending' : undefined}><a class="thlink" href={link({ sort: 'stability' })}>{m.col_stability()}{#if sort === 'stability'}<ArrowDown size={12} />{/if}</a><br /><span style="font-weight:400">{m.col_stability_sub()}</span></th>
+				<th class="r" aria-sort={sort === 'atpar' ? 'descending' : undefined}><a class="thlink" href={link({ sort: 'atpar' })}>{m.col_at_par()}{#if sort === 'atpar'}<ArrowDown size={12} />{/if}</a><br /><span style="font-weight:400">{m.col_at_par_sub()}</span></th>
 				<th>{m.col_last_event()}</th>
 			</tr>
 		</thead>
 		<tbody>
 			{#each sorted as r, k (r.symbol)}
-				<tr>
+				<tr class:haspair={r.pair}>
 					<td class="rank">{k + 1}</td>
-					<td><div class="asset"><Token symbol={r.symbol} /><a href="/asset/{slug(r.symbol)}"><b>{r.symbol}</b><span>{r.name}</span></a></div></td>
-					<td class="hide-l muted">{measuredAgainst(r, fixed)}{#if r.est} <Est />{/if}</td>
-					<td class="r price">{priceCell(r)}</td>
-					<td class="r"><div class="gapcell"><span class="gap" style:color={r.st === 'stale' ? 'var(--color-stale)' : undefined}>{r.live ? fmtGap(r.gapPct) : '—'}</span><StateChip state={r.st} label={r.st === 'stale' && r.live ? `${m.state_stale()} ${duration(r.live.age_hours)}` : undefined} /></div></td>
-					<td class="spark"><Mini spark={rowSpark(r)} events={evOf(r.symbol)} est={r.est} stale={r.st === 'stale'} label={m.mini_aria({ name: r.symbol })} /></td>
-					<td class="r liq num">{poolsLiq(r) > 0 ? fmtUsd(poolsLiq(r)) : '—'}<span>{pl('pools_n', r.pools.length)}</span></td>
-					<td class="r stab num"><b>{stabText(r, 'd30')}</b> <span class="muted">· {stabText(r, 'd90')}</span>{#if r.est} <Est />{/if}{#if r.scores.d90.coverage < 0.8}<span class="cov">{m.coverage({ pct: Math.round(r.scores.d90.coverage * 100) })}</span>{/if}{#if r.scores.d90.coverage < 0.3}<span class="cov">{m.not_ranked()}</span>{/if}</td>
 					<td>
-						{#if lastEv(r)}
-							<span class="ev"><Glyph state="break" />{day(lastEv(r).start)} · {duration((lastEv(r).end - lastEv(r).start) / 3600)}</span>
-						{:else}<span class="muted">{m.none_in({ days: ev.window_days })}</span>{/if}
+						{#if r.pair}
+							<div class="asset"><Token symbol="USDC" /><a href="/asset/usdc"><b>{m.pair_name()}</b><span>{m.pair_sub()}</span></a></div>
+						{:else}
+							<div class="asset"><Token symbol={r.symbol} /><a href="/asset/{slug(r.symbol)}"><b>{r.symbol}</b><span>{r.name}</span></a></div>
+						{/if}
+					</td>
+					<td class="hide-l muted">{r.pair ? m.pair_cell() : refCell(r)}{#if usdQuoted(r)}<span class="sub">{m.moves_with_usdc()}</span>{/if}</td>
+					<td class="r price">{priceCell(r)}</td>
+					<td class="r">
+						<div class="gapcell"><span class="gap" style:color={r.st === 'stale' ? 'var(--color-stale)' : undefined}>{r.live ? fmtGap(r.gapPct) : '—'}</span><StateChip state={r.st} label={r.st === 'stale' && r.live ? `${m.state_stale()} ${duration(r.live.age_hours)}` : undefined} /></div>
+						{#if r.pair}<span class="sub">{m.pair_gap_cell()}</span>{/if}
+						{#if showUsual(r)}<span class="sub">{m.usual_gap({ gap: fmtGap(r.live.baseline_bp / 100) })}{#if r.est} <Est />{/if}</span>{/if}
+					</td>
+					<td class="spark"><Mini spark={rowSpark(r)} events={evOf(r.symbol)} est={r.est} stale={r.st === 'stale'} label={m.mini_aria({ name: r.pair ? m.pair_name() : r.symbol })} /></td>
+					<td class="r liq num" title={liqWhy(r)}>{liqText(r)}<span>{liqWhy(r) ? m.unknown_liq_short() : pl('pools_n', r.pools.length)}</span></td>
+					<td class="r stab num">
+						<span class="nowrap"><b>{parText(r, 'd30')}</b> <span class="muted">· {parText(r, 'd90')}</span>{#if r.est}<Est />{/if}</span>
+						{#if r.pair}<span class="cov">{m.pair_sub()} · {m.not_ranked()}</span>{:else if r.scores && r.scores.d30.coverage < 0.3}<span class="cov">{m.coverage({ pct: Math.round(r.scores.d30.coverage * 100) })} · {m.not_ranked()}</span>{:else if r.scores && r.scores.d90.coverage < 0.8}<span class="cov">{m.coverage({ pct: Math.round(r.scores.d90.coverage * 100) })}</span>{/if}
+					</td>
+					<td>
+						{#if r.last_event}
+							<span class="ev" class:greyed={r.last_event.confidence === 'single_pool'}><Glyph state="break" />{day(r.last_event.start)} · {duration(r.last_event.hours)}</span>
+						{:else}<span class="muted nowrap">{m.none_in({ days: ev.window_days })}</span>{/if}
 					</td>
 				</tr>
+				{#if r.pair}
+					<tr class="pairsub"><td></td><td colspan="8" class="muted">{m.pair_sanity({ usdc: usdOff(a.pair?.anchor?.usdc_usd), usdt: usdOff(a.pair?.anchor?.usdt_usd) })}</td></tr>
+				{/if}
 			{/each}
 		</tbody>
 	</table>
@@ -163,15 +197,19 @@
 			<li>
 				<div class="l1">
 					<Token symbol={r.symbol} />
-					<a href="/asset/{slug(r.symbol)}" style="color:inherit;text-decoration:none"><b>{r.symbol}</b><span class="ref">{measuredAgainst(r, fixed)}{#if r.est} <Est />{/if}</span></a>
+					<a href="/asset/{slug(r.symbol)}" style="color:inherit;text-decoration:none"><b>{r.pair ? m.pair_name() : r.symbol}</b><span class="ref">{r.pair ? m.pair_cell() : refCell(r)}{#if usdQuoted(r)}{' · '}{m.moves_with_usdc()}{/if}</span></a>
 					<span class="right"><span class="gap">{r.live ? fmtGap(r.gapPct) : '—'}</span><StateChip state={r.st} /></span>
 				</div>
+				{#if r.pair || showUsual(r)}
+					<p class="l2">{#if r.pair}{m.pair_gap_cell()}{/if}{#if r.pair && showUsual(r)}{' · '}{/if}{#if showUsual(r)}{m.usual_gap({ gap: fmtGap(r.live.baseline_bp / 100) })}{/if}</p>
+				{/if}
 				<div class="spark"><Mini spark={rowSpark(r)} events={evOf(r.symbol)} est={r.est} stale={r.st === 'stale'} width={320} height={40} label={m.mini_aria({ name: r.symbol })} /></div>
 				<div class="l3">
-					<span>{m.col_price()} <b>{priceCell(r)}</b></span><span>{m.col_liquidity()} <b>{poolsLiq(r) > 0 ? fmtUsd(poolsLiq(r)) : '—'}</b></span>
-					<span>{m.col_stability_short()} <b>{stabText(r, 'd30')}</b> · {stabText(r, 'd90')}</span>
-					<span>{#if lastEv(r)}{m.col_last_event()} <b>{day(lastEv(r).start)}</b>{:else}{m.none_in({ days: ev.window_days })}{/if}</span>
+					<span>{m.col_price()} <b>{priceCell(r)}</b></span><span>{m.col_liquidity()} <b>{liqText(r)}</b>{#if liqWhy(r)}{' '}<span class="muted">({liqWhy(r)})</span>{/if}</span>
+					<span>{m.col_at_par()} <b>{parText(r, 'd30')}</b> · {parText(r, 'd90')}{#if r.est} <Est />{/if}</span>
+					<span>{#if r.last_event}{m.col_last_event()} <b>{day(r.last_event.start)} · {duration(r.last_event.hours)}</b>{:else}{m.none_in({ days: ev.window_days })}{/if}</span>
 				</div>
+				{#if r.pair}<p class="l2">{m.pair_sanity({ usdc: usdOff(a.pair?.anchor?.usdc_usd), usdt: usdOff(a.pair?.anchor?.usdt_usd) })}</p>{/if}
 			</li>
 		{/each}
 	</ul>
@@ -192,7 +230,7 @@
 					{#each events.slice(0, 4) as e (e.id)}
 						{@const l = eventLine(e, fmtUsd)}
 						<li class:greyed={e.confidence === 'single_pool'}>
-							<a class="id" href="/asset/{slug(e.symbol)}#{e.id}">{e.symbol}</a><span class="when">{whenShort(e.start)}</span>
+							<a class="id" href="/asset/{slug(e.symbol)}?range=90#{e.id}">{e.symbol}</a><span class="when">{whenShort(e.start)}</span>
 							<span class="what"><b>{l.who}</b> {l.text}{#if e.usd_volume}{' · '}{m.traded({ usd: l.volume })}{/if}</span>
 							<span class="dur">{duration(e.hours)}<span class="tier"><TierChip tier={e.severity} greyed={e.confidence === 'single_pool'} /></span></span>
 						</li>
@@ -229,15 +267,23 @@
 	.latest { padding: 18px 20px; }
 	.latest h2 { font-size: 0.9375rem; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
 	.steady { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 7px; font-size: 0.8125rem; }
-	.steady li { display: grid; grid-template-columns: 18px 64px minmax(0, 1fr) 30px; align-items: center; gap: 8px; }
+	.steady li { display: grid; grid-template-columns: 18px 64px minmax(0, 1fr) auto 74px; align-items: center; gap: 8px; }
+	.steady .p { color: var(--color-muted); font-size: 0.75rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 	.steady .k { color: var(--color-muted); font-variant-numeric: tabular-nums; }
 	.steady a { color: inherit; text-decoration: none; }
 	.steady b { font-weight: 750; }
 	.steady .bar { height: 6px; border-radius: 3px; background: var(--color-sunken); overflow: hidden; }
 	.steady .bar i { display: block; height: 100%; border-radius: 3px; background: var(--color-measured); }
-	.steady .v { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+	.steady .v { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 	.steady .gapline { grid-column: 1 / -1; display: block; border-top: 1px dashed var(--color-border); margin: 3px 0; height: 0; }
-	.lastev { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-border); font-size: 0.8125rem; color: var(--color-muted); }
+	.lastev { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-border); font-size: 0.8125rem; color: var(--color-muted); }
+	.lastev + .lastev { margin-top: 8px; }
+	.sub { display: block; font-size: 0.75rem; color: var(--color-muted); font-weight: 400; white-space: nowrap; margin-top: 2px; }
+	td.r .sub { text-align: right; }
+	tr.haspair td { border-bottom: 0; }
+	tr.pairsub td { padding-top: 0; font-size: 0.75rem; }
+	.ev.greyed { color: var(--color-muted); }
+	.ev.greyed :global(svg) { opacity: 0.6; }
 	.ruler-wrap { padding: 20px 24px 14px; }
 	.ruler-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 12px; }
 	.ruler-head h2 { font-size: 1rem; font-weight: 750; }
@@ -249,7 +295,7 @@
 	.rank { color: var(--color-muted); width: 28px; font-variant-numeric: tabular-nums; }
 	.ev { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 	.ev :global(svg) { color: var(--color-event); }
-	.cov { display: block; font-size: 0.6875rem; color: var(--color-muted); font-weight: 400; white-space: nowrap; }
+	.cov { display: block; font-size: 0.75rem; color: var(--color-muted); font-weight: 400; white-space: nowrap; }
 	.liq span { color: var(--color-muted); font-size: 0.75rem; display: block; }
 	.thlink { color: inherit; text-decoration: none; display: inline-flex; gap: 4px; align-items: center; }
 	.tablebar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 16px; border-bottom: 1px solid var(--color-border); flex-wrap: wrap; }
@@ -265,12 +311,12 @@
 	.events .dur { font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; white-space: nowrap; }
 	.events .dur .tier { display: block; margin-top: 5px; }
 	.missed h3 { font-size: 0.875rem; font-weight: 700; padding: 18px 18px 4px; }
-	.missed p.sub { font-size: 0.8125rem; color: var(--color-muted); padding: 0 18px 8px; }
+	.missed p.sub { font-size: 0.8125rem; color: var(--color-muted); padding: 0 18px 8px; white-space: normal; }
 	.missed li { grid-template-columns: 104px minmax(0, 1fr) auto; }
 	.quiet { padding: 18px; color: var(--color-muted); font-size: 0.875rem; }
 	.mlist { display: none; }
 	@media (max-width: 1180px) { .hide-l { display: none; } }
-	@media (max-width: 1000px) { .hero { grid-template-columns: 1fr; gap: 28px; } .two { grid-template-columns: 1fr; } }
+	@media (max-width: 1000px) { .hero { grid-template-columns: 1fr; gap: 28px; } .two { grid-template-columns: minmax(0, 1fr); } }
 	@media (max-width: 760px) {
 		.hero { padding: 28px 0 20px; }
 		.hero h1 { font-size: 2.375rem; }
@@ -291,6 +337,7 @@
 		.mlist .l1 .right { margin-left: auto; text-align: right; display: grid; justify-items: end; gap: 4px; }
 		.mlist .l1 .gap { font-size: 1.0625rem; }
 		.mlist .spark { margin: 10px 0 8px; }
+		.mlist .l2 { font-size: 0.75rem; color: var(--color-muted); margin-top: 4px; }
 		.mlist .l3 { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.75rem; color: var(--color-muted); }
 		.mlist .l3 b { color: var(--color-text); font-weight: 650; }
 		.events li { grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px 14px; }

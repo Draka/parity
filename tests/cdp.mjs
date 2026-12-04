@@ -41,12 +41,22 @@ export async function openChrome({ width = 1440, locale = 'en' } = {}) {
 		/** @param {string} path */
 		go: (path) => cdp('Page.navigate', { url: BASE + path }),
 		/** waits until nothing is loading (up to ms) */
+		/** waits until the page is hydrated, nothing is loading, and every chart container holds its SVG (up to ms) */
 		settle: async (ms = 150_000) => {
 			const start = Date.now();
-			await sleep(3500);
-			while (Date.now() - start < ms && (await js(`!!document.querySelector('[aria-busy="true"]')`))) await sleep(800);
-			await sleep(700);
+			const ready = `document.readyState === 'complete' && document.documentElement.dataset.hydrated === '1' && !document.querySelector('[aria-busy="true"]') && [...document.querySelectorAll('.ruler, .gc')].every((c) => c.querySelector('svg'))`;
+			await sleep(300);
+			while (Date.now() - start < ms && !(await js(ready))) await sleep(250);
+			// fonts and images
+			await js(`document.fonts.ready.then(() => Promise.all([...document.images].map((i) => i.complete ? 0 : new Promise((r) => (i.onload = i.onerror = r)))))`);
+			await sleep(400);
 			return Math.round((Date.now() - start) / 1000);
+		},
+		/** the saved theme and the OS preference, then a reload, so the page's own theme state agrees (not only the class) @param {'light' | 'dark'} theme */
+		theme: async (theme) => {
+			await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+			await js(`localStorage.setItem('parity-theme', '${theme}')`);
+			await cdp('Page.reload', { ignoreCache: false });
 		},
 		/** @param {string} file @param {boolean} [full] the whole page, with the inner scrollers opened up */
 		shot: async (file, full = false) => {
@@ -58,6 +68,7 @@ export async function openChrome({ width = 1440, locale = 'en' } = {}) {
 				await sleep(300);
 			}
 			const { result } = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+			mkdirSync(dirname(`${HERE}/screenshots/${file}`), { recursive: true });
 			writeFileSync(`${HERE}/screenshots/${file}`, Buffer.from(result.data, 'base64'));
 			if (full) {
 				await js(`document.getElementById('look-full')?.remove()`);

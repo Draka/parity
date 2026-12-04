@@ -1,9 +1,10 @@
 <script>
 	import { SHARE, ZONES, linePath, z } from './zones.js';
 
-	// Mini chart: the last 30 days on the shared zoned scale (never auto-fitted). Estimated history: 45 % line and a dashed pencil rule on top.
-	// Stale: a dashed grey line and a hollow end dot. Events are solid event-colour slivers (3 px at least).
-	/** @type {{ spark: [number, number][], events?: { start: number, end: number }[], est?: boolean, stale?: boolean, width?: number, height?: number, label?: string }} */
+	// Mini chart: the last 30 days on the shared zoned scale (never auto-fitted). Twelve of them sit in one table, so the decoration is
+	// quiet: the Par band edges as two hairlines and a faint Drift tint; the gap chart keeps the full bands. Estimated history: 45 % line
+	// and a dashed pencil rule on top. Stale: a dashed grey line and a hollow end dot. Events are solid event-colour slivers (3 px at least).
+	/** @type {{ spark: [number, number, (number | null)?][], events?: { start: number, end: number }[], est?: boolean, stale?: boolean, width?: number, height?: number, label?: string }} */
 	let { spark, events = [], est = false, stale = false, width = 176, height = 36, label = '' } = $props();
 
 	const mid = $derived(height / 2);
@@ -20,13 +21,20 @@
 		})
 	);
 	const last = $derived(spark.at(-1));
+	const parTop = $derived(mid - SHARE[1] * half);
+	const parBot = $derived(mid + SHARE[1] * half);
 </script>
 
 <svg class="chart" {width} {height} viewBox="0 0 {width} {height}" role="img" aria-label={label}>
-	{#each [3, 2, 1, 0] as i (i)}
-		<rect x="0" y={mid - SHARE[i + 1] * half} {width} height={2 * SHARE[i + 1] * half} fill={ZONES[i] === 'par' ? 'var(--color-surface)' : `var(--color-zone-${ZONES[i]})`} />
-	{/each}
-	<line x1="0" x2={width} y1={mid} y2={mid} stroke="var(--color-par-line)" stroke-width="1" opacity="0.55" />
+	<g opacity="0.4">
+		{#each [3, 2, 1] as i (i)}
+			<rect x="0" y={mid - SHARE[i + 1] * half} {width} height={2 * SHARE[i + 1] * half} fill="var(--color-zone-{ZONES[i]})" />
+		{/each}
+	</g>
+	<rect x="0" y={parTop} {width} height={parBot - parTop} fill="var(--color-surface)" />
+	<line x1="0" x2={width} y1={parTop} y2={parTop} stroke="var(--color-grid)" stroke-width="1" />
+	<line x1="0" x2={width} y1={parBot} y2={parBot} stroke="var(--color-grid)" stroke-width="1" />
+	<line x1="0" x2={width} y1={mid} y2={mid} stroke="var(--color-par-line)" stroke-width="1" opacity="0.4" />
 	{#each events.filter((e) => e.end > from) as e (e.start)}
 		{@const x0 = X(Math.max(e.start, from))}
 		{@const x1 = X(Math.min(e.end, end))}

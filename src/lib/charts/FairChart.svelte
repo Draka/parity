@@ -6,10 +6,11 @@
 	/**
 	 * LSTs: market price vs on-chain fair value, in SOL per token, on a linear axis. Fair value is a pencil line: solid when it was read
 	 * on chain (JitoSOL, mSOL exact history), dashed with a hollow end dot when it is a back-projection (bSOL, JupSOL, INF).
+	 * Rendered on the server at a nominal width; the box height is fixed per container width, so there is no jump on hydration.
 	 * @type {{ rows: { t: number, gap: number, fair: number }[], days: number, estimated: boolean, name: string, readAt: number }}
 	 */
 	let { rows, days, estimated, name, readAt } = $props();
-	let w = $state(0);
+	let w = $state(806);
 	let table = $state(false);
 	const narrow = $derived(w < 560);
 	const padL = $derived(narrow ? 52 : 62);
@@ -50,11 +51,12 @@
 	const fy = $derived(last ? Y(last.fair) : 0);
 	const my = $derived(last ? Y(last.market) : 0);
 	const up = $derived(fy <= my);
+	const H = $derived(padT + plotH + axisB);
 </script>
 
-<div bind:clientWidth={w}>
-	{#if w > 0 && last}
-		<svg class="chart" width={w} height={padT + plotH + axisB} viewBox="0 0 {w} {padT + plotH + axisB}" role="img" aria-label={m.fair_chart_aria({ name, days })}>
+<div class="fc" bind:clientWidth={w}>
+	{#if last}
+		<svg class="chart" viewBox="0 0 {w} {H}" role="img" aria-label={m.fair_chart_aria({ name, days })}>
 			{#each yticks as v (v)}
 				<line x1={padL} x2={padL + pw} y1={Y(v)} y2={Y(v)} stroke="var(--color-grid)" />
 				<text x={padL - 8} y={Y(v) + 4} text-anchor="end">{fixed(v, digits)}</text>
@@ -76,8 +78,6 @@
 			<text x={padL + pw + 10} y={(up ? Math.min(fy, my - 30) : Math.min(fy, my + 30) ) - 4}><tspan class="t-strong">{fixed(last.fair, 5)}</tspan><tspan x={padL + pw + 10} dy="14">{m.fair_value()}</tspan></text>
 			<text x={padL + pw + 10} y={(up ? Math.max(my, fy + 30) : Math.max(my, fy - 30)) + 14}><tspan class="t-strong">{fixed(last.market, 5)}</tspan><tspan x={padL + pw + 10} dy="14">{m.market()}</tspan></text>
 		</svg>
-	{:else}
-		<div style="height:{padT + plotH + axisB}px"></div>
 	{/if}
 </div>
 <div class="chartnote">
@@ -100,3 +100,9 @@
 		</table>
 	</div>
 {/if}
+
+<style>
+	.fc { container-type: inline-size; }
+	svg { width: 100%; height: 260px; }
+	@container (max-width: 559px) { svg { height: 240px; } }
+</style>

@@ -2,6 +2,7 @@
 import { badgeSvg } from '#lib/badge.js';
 import { BADGE_CACHE, BADGE_CACHE_SHORT, SVG_HEADERS, badgeData } from '#lib/server/badges.js';
 import { service } from '#lib/server/app.js';
+import { assetBySymbol } from '#lib/peg/registry.js';
 import { symbolOf } from '#lib/view.js';
 
 export const config = { maxDuration: 60 };
@@ -14,11 +15,11 @@ export async function GET({ params, url }) {
 	try {
 		const [assets, events] = await Promise.all([service.assets(), service.events()]);
 		const a = assets.assets.find((/** @type {any} */ x) => x.symbol === symbol);
-		const data = badgeData(a, events.events, assets.as_of, 30);
+		const data = badgeData(a, events.events, assets.as_of, 30, undefined, { snapshot: !!assets.stale });
 		return new Response(badgeSvg(size, data, theme), { headers: { ...SVG_HEADERS, 'cache-control': assets.stale ? BADGE_CACHE_SHORT : BADGE_CACHE } });
 	} catch {
 		// An <img> that fails looks broken on someone else's page: answer with a stale-state badge that says so
-		const data = badgeData({ symbol, reference: { kind: 'par', unit: '' }, live: null, spark: [] }, [], 0, 30);
+		const data = badgeData({ symbol, reference: { kind: assetBySymbol(symbol)?.refKind ?? 'par', unit: assetBySymbol(symbol)?.ref ?? '' }, live: null, spark: [] }, [], 0, 30);
 		return new Response(badgeSvg(size, data, theme), { headers: { ...SVG_HEADERS, 'cache-control': BADGE_CACHE_SHORT } });
 	}
 }

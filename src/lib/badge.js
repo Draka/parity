@@ -3,6 +3,7 @@
 // `textLength`, computed from per-character widths of the face, so it keeps its box whatever font ends up drawing it.
 // Pure: no network, no clock. The routes feed it from the service.
 import { SHARE, ZONES, z } from '#lib/charts/zones.js';
+import { shownAbsBp } from '#lib/peg/math.js';
 
 export const BADGE_COLORS = {
 	light: { bg: '#ffffff', border: '#d9dfe8', text: '#141a33', muted: '#545c78', par: '#e6eaf1', measured: '#3a4cc4', head: '#141a33', onHead: '#ffffff', ref: '#857a62',
@@ -37,17 +38,17 @@ function text(s, { x, y, size, fill, weight = 400, anchor = 'start', spacing }) 
 	return `<text x="${x.toFixed(1)}" y="${y}" ${FONT} font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="${anchor}" textLength="${w.toFixed(1)}" lengthAdjust="spacingAndGlyphs"${spacing ? ` letter-spacing="${spacing}"` : ''}>${esc(s)}</text>`;
 }
 
-/** @param {number} pct */
+/** "−0.14%": two decimals, rounded like every other surface (whole bp, half away from zero). @param {number} pct */
 export function gapText(pct) {
-	const s = Math.abs(pct).toFixed(2);
-	return Number(s) === 0 ? '0.00%' : (pct < 0 ? MINUS : '+') + s + '%';
+	const n = shownAbsBp(pct * 100);
+	return n === 0 ? '0.00%' : (pct < 0 ? MINUS : '+') + (n / 100).toFixed(2) + '%';
 }
 
-/** @param {'par' | 'drift' | 'strain' | 'break' | 'event' | 'stale'} state @param {number} x @param {number} y @param {string} color @param {number} [s] */
+/** @param {'par' | 'drift' | 'strain' | 'break' | 'event' | 'stale' | 'basis'} state @param {number} x @param {number} y @param {string} color @param {number} [s] */
 function glyph(state, x, y, color, s = 1) {
 	const bar = (/** @type {number} */ bx, /** @type {number} */ by, /** @type {number} */ w) => `<rect x="${bx}" y="${by}" width="${w}" height="2.6" rx="1.3" fill="${color}"/>`;
 	let body;
-	if (state === 'par') body = bar(2, 4.2, 10) + bar(2, 8.2, 10);
+	if (state === 'par' || state === 'basis') body = bar(2, 4.2, 10) + bar(2, 8.2, 10);
 	else if (state === 'drift') body = bar(1, 4.2, 10) + bar(3.5, 8.2, 10);
 	else if (state === 'strain') body = bar(0, 4.2, 9.5) + bar(4.5, 8.2, 9.5);
 	else if (state === 'stale') body = bar(2, 4.2, 4) + bar(8, 4.2, 4) + bar(2, 8.2, 4) + bar(8, 8.2, 4);
@@ -69,16 +70,17 @@ const path = (pts) => {
 /**
  * @typedef {object} BadgeData
  * @property {string} symbol
- * @property {string} vs reference in words, e.g. "vs fair value"
+ * @property {string} vs reference in words, e.g. "vs fair value", "vs USDT, pair"
  * @property {number | null} gap percent, null when there is no reading
- * @property {'par' | 'drift' | 'strain' | 'break' | 'event' | 'stale'} state precedence already applied: stale > event > zone
- * @property {[number, number][]} spark [unix s, gap bp]
+ * @property {'par' | 'drift' | 'strain' | 'break' | 'event' | 'stale' | 'basis'} state precedence already applied: stale > event > (pair basis) > zone
+ * @property {[number, number, (number | null)?][]} spark [unix s, gap bp, 7-day normal bp]
  * @property {{ start: number, end: number }[]} events
  * @property {string} note one line under the chart: time, or the open event
  * @property {string} stale age text for the stale state ("3 h 12 m")
  * @property {string} title full reading for <title> and aria-label
  * @property {number} days
- * @property {boolean} [estimated]
+ * @property {number | null} [T] the asset's threshold in bp (draws the normal band on the chart)
+ * @property {boolean} [estimated] the fair-value history is a back-projection
  */
 
 /** Mini chart on the shared zoned scale. @param {BadgeData} b @param {number} x @param {number} y @param {number} w @param {number} h @param {typeof BADGE_COLORS.light} C */
@@ -108,13 +110,13 @@ function mini(b, x, y, w, h, C) {
 	return out;
 }
 
-const STATE_WORD = { par: 'par', drift: 'drift', strain: 'strain', break: 'break', event: 'event', stale: 'stale' };
-const STATE_LABEL = { par: 'Par', drift: 'Drift', strain: 'Strain', break: 'Break', event: 'Event', stale: 'Stale' };
+const STATE_WORD = { par: 'par', drift: 'drift', strain: 'strain', break: 'break', event: 'event', stale: 'stale', basis: 'usual basis' };
+const STATE_LABEL = { par: 'Par', drift: 'Drift', strain: 'Strain', break: 'Break', event: 'Event', stale: 'Stale', basis: 'Usual basis' };
 
 /** @param {BadgeData} b @param {typeof BADGE_COLORS.light} C */
 function colors(b, C) {
-	const lv = b.state === 'event' ? 'break' : b.state;
-	const fill = b.state === 'event' ? C.event : b.state === 'stale' ? C.bg : b.state === 'par' ? C.par : C.zone[/** @type {'drift'} */ (b.state)];
+	const lv = b.state === 'event' ? 'break' : b.state === 'basis' ? 'par' : b.state;
+	const fill = b.state === 'event' ? C.event : b.state === 'stale' ? C.bg : lv === 'par' ? C.par : C.zone[/** @type {'drift'} */ (lv)];
 	const ink = b.state === 'event' ? C.onEvent : C.ink[/** @type {'par'} */ (lv)];
 	return { lv: /** @type {'par' | 'drift' | 'strain' | 'break' | 'stale'} */ (lv), fill, ink };
 }
@@ -138,7 +140,7 @@ export function badgeSvg(kind, b, theme = 'light') {
 	const open = (/** @type {number} */ W, /** @type {number} */ H) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(b.title)}">${head}`;
 	if (kind === 'inline') {
 		const lw = 8 + 14 + 5 + tw(b.symbol, 11, true) + 8;
-		const rt = `${gtxt}  ${b.state === 'stale' ? b.stale : STATE_WORD[b.state]}`;
+		const rt = `${gtxt} ${b.vs} · ${b.state === 'stale' ? `stale ${b.stale}` : STATE_WORD[b.state]}${b.estimated ? ' · est.' : ''}`;
 		const rw = 8 + 14 + 4 + tw(rt, 11, true) + 9;
 		const W = Math.ceil(lw + rw);
 		const id = `r${b.symbol.replace(/\W/g, '')}${b.state}${theme}`;
@@ -148,22 +150,55 @@ export function badgeSvg(kind, b, theme = 'light') {
 	if (kind === 'card') {
 		const W = 300;
 		const H = 84;
-		return `${open(W, H)}<rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="8" fill="${C.bg}" stroke="${C.border}"/>${text(b.symbol, { x: 14, y: 25, size: 14, fill: C.text, weight: 800 })}${text(b.vs, { x: 14 + tw(b.symbol, 14, true) + 7, y: 25, size: 11, fill: C.muted })}${chip(b, C, W - 12, 0, 11)}${text(gtxt, { x: 14, y: 59, size: 24, fill: gapFill, weight: 800 })}${mini(b, 124, 39, 162, 26, C)}${text(b.note, { x: 14, y: 76, size: 9.5, fill: C.muted })}${text(`${b.days} days · Parity`, { x: W - 14, y: 76, size: 9.5, fill: C.muted, anchor: 'end' })}</svg>`;
+		return `${open(W, H)}<rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="8" fill="${C.bg}" stroke="${C.border}"/>${text(b.symbol, { x: 14, y: 25, size: 14, fill: C.text, weight: 800 })}${text(b.vs, { x: 14 + tw(b.symbol, 14, true) + 7, y: 25, size: 11, fill: C.muted })}${chip(b, C, W - 12, 0, 11)}${text(gtxt, { x: 14, y: 59, size: 24, fill: gapFill, weight: 800 })}${mini(b, 124, 39, 162, 26, C)}${text(b.note, { x: 14, y: 76, size: 9.5, fill: C.muted })}${text(`${b.days} days${b.estimated ? ' · history est.' : ''} · Parity`, { x: W - 14, y: 76, size: 9.5, fill: b.estimated ? C.ref : C.muted, anchor: 'end' })}</svg>`;
 	}
-	// chart
+	// chart: the zoned scale with every edge labelled, zone names in the right gutter, the pencil normal band (7-day median ± T),
+	// events, and a legend line, so it reads on its own inside someone else's page
 	const W = 560;
-	const H = 220;
+	const H = 244;
 	const px = 54;
-	const pw = W - px - 16;
+	const gutter = 46;
+	const pw = W - px - gutter;
 	const py = 52;
 	const ph = 128;
 	const mid = py + ph / 2;
 	const half = ph / 2;
+	const Yp = (/** @type {number} */ pct) => mid - z(pct) * half;
 	let ticks = '';
-	for (const e of [0.1, 0.5]) for (const sg of [-1, 1]) ticks += text((sg < 0 ? MINUS : '+') + e.toFixed(2) + '%', { x: px - 6, y: Number((mid - z(sg * e) * half + 3.5).toFixed(1)), size: 9.5, fill: C.muted, anchor: 'end' });
+	for (const e of [0.1, 0.5, 2]) for (const sg of [-1, 1]) ticks += text((sg < 0 ? MINUS : '+') + e.toFixed(2) + '%', { x: px - 6, y: Number((Yp(sg * e) + 3.5).toFixed(1)), size: 9.5, fill: C.muted, anchor: 'end' });
 	ticks += text('0', { x: px - 6, y: mid + 3.5, size: 9.5, fill: C.text, weight: 700, anchor: 'end' });
+	let names = text('Par', { x: px + pw + 6, y: mid + 3.5, size: 9, fill: C.ink.par, weight: 700 });
+	ZONES.slice(1).forEach((zn, i) => {
+		for (const sg of [-1, 1]) names += text(zn[0].toUpperCase() + zn.slice(1), { x: px + pw + 6, y: Number((mid - sg * ((SHARE[i + 1] + SHARE[i + 2]) / 2) * half + 3.2).toFixed(1)), size: 9, fill: C.ink[/** @type {'drift'} */ (zn)], weight: 700 });
+	});
+	// The normal band, where the spark carries the 7-day normal
+	let band = '';
+	if (b.T) {
+		const end = b.spark.at(-1)?.[0] ?? 0;
+		const span = b.days * 86400;
+		const X = (/** @type {number} */ t) => px + ((t - (end - span)) / span) * pw;
+		/** @type {[number, number, number][][]} */
+		const runs = [[]];
+		for (const p of b.spark.filter((q) => q[0] >= end - span)) {
+			const base = p[2];
+			if (base === null || base === undefined) {
+				if (runs.at(-1)?.length) runs.push([]);
+				continue;
+			}
+			/** @type {[number, number, number][]} */ (runs.at(-1)).push([X(p[0]), Yp((base + b.T) / 100), Yp((base - b.T) / 100)]);
+		}
+		for (const r of runs.filter((x) => x.length > 1)) {
+			const top = r.map((q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('L');
+			const bot = [...r].reverse().map((q) => `${q[0].toFixed(1)} ${q[2].toFixed(1)}`).join('L');
+			band += `<path d="M${top}L${bot}Z" fill="${C.ref}" fill-opacity=".16" stroke="${C.ref}" stroke-opacity=".6" stroke-width=".8"/>`;
+		}
+	}
 	const head1 = b.symbol;
 	const x2 = 16 + tw(head1, 17, true) + 8;
 	const x3 = x2 + tw(gtxt, 17, true) + 10;
-	return `${open(W, H)}<rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="10" fill="${C.bg}" stroke="${C.border}"/>${text(head1, { x: 16, y: 32, size: 17, fill: C.text, weight: 800 })}${text(gtxt, { x: x2, y: 32, size: 17, fill: gapFill, weight: 800 })}${text(`${b.vs}, last ${b.days} days`, { x: x3, y: 32, size: 11.5, fill: C.muted })}${chip(b, C, W - 16, 0, 17)}${ticks}${mini(b, px, py, pw, ph, C)}${text(b.note, { x: 16, y: H - 14, size: 10, fill: C.muted })}${text('Parity · data: CoinGecko, Solana', { x: W - 16, y: H - 14, size: 10, fill: C.muted, anchor: 'end' })}</svg>`;
+	const legend = `Zones: Par under 0.10% · Drift to 0.50% · Strain to 2.00% · Break beyond${b.T ? ` · band: its normal (7-day median ± ${(b.T / 100).toFixed(2)}%)` : ''}${b.estimated ? ' · history est.' : ''}`;
+	const plot = mini(b, px, py, pw, ph, C);
+	// the band sits over the zones and under the line: split the mini chart after its zone rectangles
+	const cut = plot.indexOf('<line');
+	return `${open(W, H)}<rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="10" fill="${C.bg}" stroke="${C.border}"/>${text(head1, { x: 16, y: 32, size: 17, fill: C.text, weight: 800 })}${text(gtxt, { x: x2, y: 32, size: 17, fill: gapFill, weight: 800 })}${text(`${b.vs}, last ${b.days} days`, { x: x3, y: 32, size: 11.5, fill: C.muted })}${chip(b, C, W - 16, 0, 17)}${ticks}${plot.slice(0, cut)}${band}${plot.slice(cut)}${names}${text(legend, { x: 16, y: py + ph + 22, size: 9.5, fill: b.estimated ? C.ref : C.muted })}${text(b.note, { x: 16, y: H - 14, size: 10, fill: C.muted })}${text('Parity · data: CoinGecko, Solana', { x: W - 16, y: H - 14, size: 10, fill: C.muted, anchor: 'end' })}</svg>`;
 }

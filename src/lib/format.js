@@ -7,11 +7,16 @@ const MINUS = '−';
 /** @param {number} bp */
 export const toPct = (bp) => bp / 100;
 
-/** "−0.14%" / "−0,14 %" from a percent value. @param {number | null | undefined} pct */
+/**
+ * "−0.14%" / "−0,14 %" from a percent value. Rounded first to the shown digits, half away from zero, in decimal steps (not binary),
+ * so the printed value and the zone it is in always agree (see zones.js). @param {number | null | undefined} pct
+ */
 export function gap(pct, digits = 2) {
 	if (pct === null || pct === undefined || !Number.isFinite(pct)) return '—';
+	const k = 10 ** digits;
+	const v = (Math.sign(pct) * Math.round(Math.abs(pct) * k + 1e-9)) / k;
 	const nf = new Intl.NumberFormat(getLocale(), { style: 'percent', minimumFractionDigits: digits, maximumFractionDigits: digits, signDisplay: 'exceptZero' });
-	return nf.format(pct / 100).replace('-', MINUS);
+	return nf.format(v / 100).replace('-', MINUS);
 }
 
 /** Gap from basis points. @param {number | null | undefined} bp */
@@ -24,8 +29,8 @@ export function bp(bp, digits = 0) {
 	return `${nf.format(bp).replace('-', MINUS)} ${getLocale() === 'es' ? 'pb' : 'bp'}`;
 }
 
-/** Plain percent magnitude "0.54%". @param {number} pct */
-export const absPct = (pct, digits = 2) => new Intl.NumberFormat(getLocale(), { style: 'percent', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Math.abs(pct) / 100);
+/** Plain percent magnitude "0.54%", rounded like `gap`. @param {number} pct */
+export const absPct = (pct, digits = 2) => new Intl.NumberFormat(getLocale(), { style: 'percent', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Math.round(Math.abs(pct) * 10 ** digits + 1e-9) / 10 ** digits / 100);
 
 /** @param {number} n @param {number} [digits] */
 export const num = (n, digits = 0) => new Intl.NumberFormat(getLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);

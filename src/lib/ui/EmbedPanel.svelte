@@ -8,7 +8,7 @@
 	let { symbol } = $props();
 	const slug = $derived(symbol.toLowerCase());
 	const url = $derived(`${page.url.origin}/badge/${slug}.svg?size=card`);
-	const code = $derived(`<img src="${url}" alt="${m.badge_alt({ symbol })}">`);
+	const code = $derived(`<img src="${url}" width="300" height="84" alt="${m.badge_alt({ symbol })}">`);
 </script>
 
 <section class="sheet panel" aria-labelledby="b-h">

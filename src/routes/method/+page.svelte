@@ -1,5 +1,5 @@
 <script>
-	import { absPct, duration } from '#lib/format.js';
+	import { absPct, duration, num } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { RULE_INFO } from '#lib/peg/api.js';
 	import { ASSETS, RULE } from '#lib/peg/registry.js';
@@ -41,7 +41,7 @@
 	<h2 id="rule">{m.method_rule_h()}</h2>
 	<p>{m.method_rule_p()}</p>
 	<ol>
-		<li>{m.method_r1({ usd: RULE.POOL_MIN_USD, solo: RULE.SOLO_MIN_USD, max: RULE.MAX_PLAUSIBLE_BP / 100 })}</li>
+		<li>{m.method_r1({ usd: num(RULE.POOL_MIN_USD), solo: num(RULE.SOLO_MIN_USD), max: RULE.MAX_PLAUSIBLE_BP / 100 })}</li>
 		<li>{m.method_r2()}</li>
 		<li>{m.method_r3({ hours: RULE.BASELINE_HOURS / 24, min: RULE.BASELINE_MIN_POINTS })}</li>
 		<li>{m.method_r4()}</li>
@@ -83,10 +83,11 @@
 	<ul style="list-style:none;padding:0;display:grid;gap:8px;margin-top:14px">
 		<li><StateChip state="par" /> {m.zone_par()}</li><li><StateChip state="drift" /> {m.zone_drift()}</li><li><StateChip state="strain" /> {m.zone_strain()}</li><li><StateChip state="break" /> {m.zone_break()}</li>
 	</ul>
-	<p>{m.method_scale_p2()}</p>
+	<p>{m.method_scale_p2()} {m.zones_legend()}</p>
 
-	<h2 id="stability">{m.method_stab_h()}</h2>
-	<p>{RULE_INFO.score}</p>
+	<h2 id="at-par">{m.method_stab_h()}</h2>
+	<p>{m.method_score_p1()}</p>
+	<p>{m.method_score_p2()}</p>
 
 	<h2 id="pair">{m.method_pair_h()}</h2>
 	<p>{m.method_pair_p1()}</p>

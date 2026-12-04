@@ -2,6 +2,7 @@
 import { badgeSvg } from '#lib/badge.js';
 import { BADGE_CACHE, BADGE_CACHE_SHORT, SVG_HEADERS, badgeData } from '#lib/server/badges.js';
 import { service } from '#lib/server/app.js';
+import { assetBySymbol } from '#lib/peg/registry.js';
 import { symbolOf } from '#lib/view.js';
 
 export const config = { maxDuration: 60 };
@@ -19,12 +20,12 @@ export async function GET({ params, url }) {
 		let spark;
 		if (days > 30) {
 			const full = await service.asset(symbol);
-			spark = full?.series.map((/** @type {any} */ r) => [r.t, r.gap]);
+			spark = full?.series.map((/** @type {any} */ r) => [r.t, r.gap, r.base]);
 		}
-		const data = badgeData(a, events.events, assets.as_of, days, spark);
+		const data = badgeData(a, events.events, assets.as_of, days, spark, { snapshot: !!assets.stale });
 		return new Response(badgeSvg('chart', data, theme), { headers: { ...SVG_HEADERS, 'cache-control': assets.stale ? BADGE_CACHE_SHORT : BADGE_CACHE } });
 	} catch {
-		const data = badgeData({ symbol, reference: { kind: 'par', unit: '' }, live: null, spark: [] }, [], 0, days);
+		const data = badgeData({ symbol, reference: { kind: assetBySymbol(symbol)?.refKind ?? 'par', unit: assetBySymbol(symbol)?.ref ?? '' }, live: null, spark: [] }, [], 0, days);
 		return new Response(badgeSvg('chart', data, theme), { headers: { ...SVG_HEADERS, 'cache-control': BADGE_CACHE_SHORT } });
 	}
 }

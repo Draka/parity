@@ -14,7 +14,7 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
-		"check": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide && svelte-kit sync && svelte-check",
+		"check": "node tools/paraglide-sync.mjs && svelte-kit sync && svelte-check",
 		"test": "node --test tests/",
 		"report": "node tools/report.mjs",
 		"snapshot": "node --env-file-if-exists=.env tools/snapshot.mjs"

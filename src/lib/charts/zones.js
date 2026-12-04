@@ -1,5 +1,6 @@
 // The zoned scale: one scale for every gap chart, never auto-fitted. Zone edges in percent of |gap|; each zone gets a fixed
 // share of the half-axis (Par 34 %, Drift 30 %, Strain 22 %, Break 14 %), linear inside a zone, clamped at 6 %.
+import { shownAbsBp } from '#lib/peg/math.js';
 
 export const EDGES = [0, 0.1, 0.5, 2, 6];
 export const SHARE = [0, 0.34, 0.64, 0.86, 1];
@@ -7,10 +8,13 @@ export const SHARE = [0, 0.34, 0.64, 0.86, 1];
 /** @type {Zone[]} */
 export const ZONES = ['par', 'drift', 'strain', 'break'];
 
-/** Zone of a gap in percent. @param {number} pct @returns {Zone} */
+/**
+ * Zone of a gap in percent, decided on the value as displayed (two decimals, whole bp): "−0.10%" is Drift, never Par, so the edge
+ * printed on screen is literally the edge of the zone. The hours-at-par score uses the same test. @param {number} pct @returns {Zone}
+ */
 export function level(pct) {
-	const a = Math.abs(pct);
-	return a < 0.1 ? 'par' : a < 0.5 ? 'drift' : a < 2 ? 'strain' : 'break';
+	const a = shownAbsBp(pct * 100);
+	return a < 10 ? 'par' : a < 50 ? 'drift' : a < 200 ? 'strain' : 'break';
 }
 
 /** Zone of a gap in basis points. @param {number} bp */

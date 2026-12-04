@@ -1,22 +1,25 @@
 <script>
 	import { m } from '#lib/paraglide/messages.js';
 	import { pl } from '#lib/phrase.js';
-	import { absPct, bp as fmtBp, duration, gap as fmtGap, num, usd as fmtUsd, when, whenShort, day } from '#lib/format.js';
+	import { absPct, bp as fmtBp, duration, gap as fmtGap, usd as fmtUsd, when, whenShort, day } from '#lib/format.js';
+	import { missShort } from '#lib/view.js';
 	import { EDGES, SHARE, ZONES, linePath, z } from './zones.js';
 
 	/**
 	 * The gap chart: hourly consensus gap on the zoned scale (or linear on request), the rule's normal range (7-day median +- threshold),
 	 * events as vertical washes with a bar on top, near misses as rings, an hourly volume strip, a crosshair tooltip and a table twin.
+	 * Rendered on the server at a nominal width (the desktop column); the SVG scales inside a box whose height is fixed per container
+	 * width, so nothing is empty before JavaScript and nothing moves when the client re-measures.
 	 * @type {{
 	 *   rows: { t: number, gap: number, base: number | null, pools: number, usd: number, flagged: boolean }[],
-	 *   events: { id: string, start: number, end: number, peak_bp: number, hours: number }[],
+	 *   events: { id: string, start: number, end: number, peak_bp: number, peak_t: number, gap_at_peak_bp: number, hours: number }[],
 	 *   misses: { id: string, start: number, end: number, gap_at_peak_bp: number, reason: string, needed: number, hours: number }[],
 	 *   threshold: number, days: number, scale: 'zoned' | 'linear', estimated?: boolean, name: string, reference: string
 	 * }}
 	 */
 	let { rows, events, misses, threshold, days, scale, estimated = false, name, reference } = $props();
 
-	let w = $state(0);
+	let w = $state(806);
 	let hi = $state(/** @type {number | null} */ (null));
 	let table = $state(false);
 	const narrow = $derived(w < 560);
@@ -46,7 +49,8 @@
 	const bands = $derived(
 		ZONES.map((zn, i) => /** @type {const} */ ([zn, EDGES[i], scale === 'zoned' ? EDGES[i + 1] : Math.min(EDGES[i + 1], span)])).filter((b) => b[1] < b[2])
 	);
-	const label = (/** @type {number} */ s, /** @type {number} */ e) => (s < 0 ? '−' : '+') + (e < 0.2 ? e.toFixed(2) : e.toFixed(e % 1 ? 2 : 2)) + '%';
+	const label = (/** @type {number} */ s, /** @type {number} */ e) => fmtGap(s * e);
+	const H = $derived(padT + plotH + axisB + volH + 24);
 	const zoneName = $derived({ par: m.state_par(), drift: m.state_drift(), strain: m.state_strain(), break: m.state_break() });
 
 	const pts = $derived(vis.map((r, i) => {
@@ -85,6 +89,28 @@
 	});
 	const last = $derived(pts.at(-1));
 
+	// Events in view, each labelled with the gap at its peak hour (the dot on the line) and how far that was off the normal. A label
+	// that would overlap the previous one is dropped; the wash and the bar stay.
+	const evs = $derived.by(() => {
+		let right = -Infinity;
+		return events
+			.filter((v) => v.end > tStart)
+			.sort((p, q) => p.start - q.start)
+			.map((v) => {
+				const x0 = X(Math.max(v.start, tStart));
+				const x1 = X(v.end);
+				const ww = Math.max(8, x1 - x0);
+				const cx = (x0 + x1) / 2;
+				const text = m.event_label({ gap: fmtGap(v.gap_at_peak_bp / 100), off: absPct(v.peak_bp / 100) });
+				const lw = (duration(v.hours).length + text.length) * 6.4 + 10;
+				const lx = Math.min(Math.max(cx, padL + lw / 2), padL + pw - lw / 2);
+				const show = lx - lw / 2 > right + 12;
+				if (show) right = lx + lw / 2;
+				const peak = v.peak_t >= tStart ? { x: X(v.peak_t + 1800), y: Y(v.gap_at_peak_bp / 100) } : null;
+				return { v, x0, ww, cx, lx, text, show, peak };
+			});
+	});
+
 	// x ticks: a day label every 1, 7 or 14 days depending on the range, on UTC midnights
 	const xticks = $derived.by(() => {
 		const step = days <= 7 ? 1 : days <= 30 ? (narrow ? 10 : 5) : narrow ? 30 : 15;
@@ -120,11 +146,30 @@
 				return { mm, x: X((r?.t ?? mm.start) + 1800), y: Y(mm.gap_at_peak_bp / 100), have: !!r };
 			})
 	);
-	const labelled = $derived(
-		[...rings].filter((q) => q.have).sort((a, b) => Math.abs(b.mm.gap_at_peak_bp) - Math.abs(a.mm.gap_at_peak_bp)).slice(0, 2).sort((a, b) => a.x - b.x)
-	);
-	const reasonText = (/** @type {{ reason: string, needed: number, hours: number }} */ mm) =>
-		mm.reason === 'too_short' ? m.miss_too_short({ hours: mm.hours, needed: mm.needed }) : mm.reason === 'pools_disagree' ? m.miss_pools({ needed: mm.needed }) : m.miss_floor({ usd: mm.needed });
+	// Up to two labels, the largest misses; each tries four spots around its ring and is dropped if every spot overlaps a label
+	// already placed, an event label, or leaves the plot
+	const labelled = $derived.by(() => {
+		/** @type {{ x0: number, y0: number, x1: number, y1: number }[]} */
+		const boxes = evs.filter((e) => e.show).map((e) => ({ x0: e.lx - 140, y0: 0, x1: e.lx + 140, y1: padT }));
+		const hit = (/** @type {{ x0: number, y0: number, x1: number, y1: number }} */ b) => boxes.some((o) => b.x0 < o.x1 + 6 && b.x1 > o.x0 - 6 && b.y0 < o.y1 + 4 && b.y1 > o.y0 - 4);
+		const out = [];
+		for (const q of [...rings].filter((r) => r.have).sort((a, b) => Math.abs(b.mm.gap_at_peak_bp) - Math.abs(a.mm.gap_at_peak_bp)).slice(0, 2)) {
+			const text = missShort(q.mm);
+			const tw = Math.max(m.miss_title().length * 7, text.length * 6.4);
+			for (const [left, below] of [[q.x > padL + pw * 0.55, q.y < mid], [q.x <= padL + pw * 0.55, q.y < mid], [q.x > padL + pw * 0.55, q.y >= mid], [q.x <= padL + pw * 0.55, q.y >= mid]]) {
+				const lx = left ? q.x - 14 : q.x + 14;
+				const ly = below ? q.y + 26 : q.y - 22;
+				const b = { x0: left ? lx - tw : lx, y0: ly - 13, x1: left ? lx : lx + tw, y1: ly + 19 };
+				// never across the par line, which would strike the text
+				if (b.x0 < padL || b.x1 > padL + pw || b.y0 < padT || b.y1 > padT + plotH || (b.y0 < mid + 2 && b.y1 > mid - 2) || hit(b)) continue;
+				boxes.push(b);
+				out.push({ q, left, below, lx, ly, text });
+				break;
+			}
+		}
+		return out;
+	});
+	const missInView = $derived(rings.some((q) => q.have));
 
 	/** @param {PointerEvent} e */
 	function move(e) {
@@ -150,14 +195,11 @@
 	const ariaLabel = $derived(m.gap_chart_aria({ name, reference, days, value: last ? fmtGap(last.r.gap / 100) : '—' }));
 </script>
 
-<div class="relative" bind:clientWidth={w}>
-	{#if w > 0}
+<div class="relative gc" bind:clientWidth={w}>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 		<svg
 			class="chart"
-			width={w}
-			height={padT + plotH + axisB + volH + 24}
-			viewBox="0 0 {w} {padT + plotH + axisB + volH + 24}"
+			viewBox="0 0 {w} {H}"
 			role="img"
 			aria-label={ariaLabel}
 			tabindex="0"
@@ -178,29 +220,26 @@
 			<line x1={padL} x2={padL + pw} y1={mid} y2={mid} stroke="var(--color-par-line)" opacity="0.55" />
 			<text x={padL - 8} y={mid + 4} text-anchor="end" class="t-strong">0</text>
 			{#if !narrow}
+				<!-- zone names in the right gutter, off the plot: nothing to collide with -->
 				{#each ZONES.slice(1) as zn, i (zn)}
 					{#each [-1, 1] as s (s)}
 						{@const a = scale === 'zoned' ? (SHARE[i + 1] + SHARE[i + 2]) / 2 : null}
 						{#if a !== null || EDGES[i + 1] < span}
-							<text x={padL + pw - 8} y={mid - s * (a ?? ((Math.min(EDGES[i + 2], span) + EDGES[i + 1]) / 2 / span)) * half + 4} text-anchor="end" style="fill:var(--color-{zn}-ink);font-weight:700;font-size:11px">{zoneName[zn]}</text>
+							<text x={padL + pw + 8} y={mid - s * (a ?? ((Math.min(EDGES[i + 2], span) + EDGES[i + 1]) / 2 / span)) * half + 4} style="fill:var(--color-{zn}-ink);font-weight:700;font-size:12px">{zoneName[zn]}</text>
 						{/if}
 					{/each}
 				{/each}
-				<text x={padL + pw - 8} y={mid - 6} text-anchor="end" style="fill:var(--color-muted);font-weight:700;font-size:11px">{zoneName.par}</text>
+				<text x={padL + pw + 8} y={mid + 4} style="fill:var(--color-muted);font-weight:700;font-size:12px">{zoneName.par}</text>
 			{/if}
 			{#each xticks as t (t)}
 				<line x1={X(t)} x2={X(t)} y1={padT + plotH} y2={padT + plotH + 5} stroke="var(--color-axis)" />
 				<text x={X(t)} y={padT + plotH + 19} text-anchor="middle">{day(t)}</text>
 			{/each}
 
-			{#each events.filter((v) => v.end > tStart) as v (v.id)}
-				{@const x0 = X(Math.max(v.start, tStart))}
-				{@const x1 = X(v.end)}
-				{@const ww = Math.max(8, x1 - x0)}
-				{@const cx = (x0 + x1) / 2}
-				<rect x={cx - ww / 2} y={padT} width={ww} height={plotH} fill="var(--color-event)" opacity="0.13" />
-				<rect x={cx - ww / 2} y={padT - 4} width={ww} height="4" fill="var(--color-event)" rx="1" />
-				<text x={Math.min(Math.max(cx, padL + 60), padL + pw - 60)} y={padT - 10} text-anchor="middle"><tspan class="t-strong">{duration(v.hours)}</tspan><tspan dx="6">{m.event_peak_short({ gap: fmtGap(v.peak_bp / 100) })}</tspan></text>
+			{#each evs as e (e.v.id)}
+				<rect x={e.cx - e.ww / 2} y={padT} width={e.ww} height={plotH} fill="var(--color-event)" opacity="0.13" />
+				<rect x={e.cx - e.ww / 2} y={padT - 4} width={e.ww} height="4" fill="var(--color-event)" rx="1" />
+				{#if e.show}<text x={e.lx} y={padT - 10} text-anchor="middle"><tspan class="t-strong">{duration(e.v.hours)}</tspan><tspan dx="6">{e.text}</tspan></text>{/if}
 			{/each}
 
 			<path d={ribbon} fill="var(--color-reference)" opacity="0.1" />
@@ -208,24 +247,23 @@
 			<path d={linePath(dnPts)} fill="none" stroke="var(--color-reference)" stroke-width="1" opacity="0.7" />
 			<path d={linePath(midPts)} fill="none" stroke="var(--color-reference)" stroke-width="1.5" />
 
-			{#if estimated}
+			{#if estimated && !evs.some((e) => e.show)}
 				<line x1={padL} x2={padL + pw} y1={padT - 4} y2={padT - 4} stroke="var(--color-reference)" stroke-width="2" stroke-dasharray="5 4" />
 				<text x={padL + 2} y={padT - 12} style="fill:var(--color-reference-ink);font-weight:700">{m.est_reference()}</text>
 			{/if}
 			<path d={linePath(linePts)} fill="none" stroke="var(--color-measured)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" opacity={estimated ? 0.45 : 1} />
 
+			{#each evs as e (e.v.id)}
+				{#if e.peak}<circle cx={e.peak.x} cy={e.peak.y} r="4" fill="var(--color-event)" stroke="var(--color-surface)" stroke-width="1.5" />{/if}
+			{/each}
 			{#each rings as q (q.mm.id)}
 				{#if q.have}
-					<circle cx={q.x} cy={q.y} r="5.5" fill="var(--color-surface)" stroke="var(--color-strain)" stroke-width="2"><title>{whenShort(q.mm.start)} UTC: {reasonText(q.mm)}</title></circle>
+					<circle cx={q.x} cy={q.y} r="5.5" fill="var(--color-surface)" stroke="var(--color-strain)" stroke-width="2"><title>{whenShort(q.mm.start)} UTC: {missShort(q.mm)}</title></circle>
 				{/if}
 			{/each}
-			{#each labelled as q, i (q.mm.id)}
-				{@const left = q.x > padL + pw * 0.55}
-				{@const lx = left ? q.x - 14 : q.x + 14}
-				{@const below = q.y < mid}
-				{@const ly = below ? q.y + 26 : q.y - 22}
-				<line x1={q.x + (left ? -3 : 3)} y1={q.y + (below ? 4 : -4)} x2={lx + (left ? 2 : -2)} y2={ly + (below ? -10 : 4)} stroke="var(--color-text)" opacity="0.4" />
-				<text x={lx} y={ly} text-anchor={left ? 'end' : 'start'} class="halo"><tspan class="t-strong">{m.miss_title()}</tspan><tspan x={lx} dy="15">{reasonText(q.mm)}</tspan></text>
+			{#each labelled as l (l.q.mm.id)}
+				<line x1={l.q.x + (l.left ? -3 : 3)} y1={l.q.y + (l.below ? 4 : -4)} x2={l.lx + (l.left ? 2 : -2)} y2={l.ly + (l.below ? -10 : 4)} stroke="var(--color-text)" opacity="0.4" />
+				<text x={l.lx} y={l.ly} text-anchor={l.left ? 'end' : 'start'} class="halo"><tspan class="t-strong">{m.miss_title()}</tspan><tspan x={l.lx} dy="15">{l.text}</tspan></text>
 			{/each}
 
 			{#if last}<circle cx={last.p[0]} cy={last.p[1]} r="4.5" fill="var(--color-measured)" stroke="var(--color-surface)" stroke-width="2" />{/if}
@@ -250,17 +288,14 @@
 				{pl('pools_n', tip.r.pools)} · {fmtUsd(tip.r.usd)}
 			</div>
 		{/if}
-	{:else}
-		<div style="height:{padT + plotH + axisB + volH + 24}px"></div>
-	{/if}
 </div>
 
 <div class="chartnote">
 	<div class="legend">
 		<span><i style="border-color:var(--color-measured)"></i>{m.legend_gap()}</span>
-		<span><i class="box" style="background:color-mix(in oklab,var(--color-reference) 30%,transparent);box-shadow:inset 0 0 0 1px var(--color-reference)"></i>{m.legend_normal({ t: absPct(threshold / 100) })}</span>
-		{#if events.length}<span><i class="box" style="background:var(--color-event)"></i>{m.legend_event()}</span>{/if}
-		{#if misses.length}<span><i class="dot" style="background:var(--color-surface);box-shadow:inset 0 0 0 2px var(--color-strain)"></i>{m.legend_miss()}</span>{/if}
+		<span><i class="box" style="background:color-mix(in oklab,var(--color-reference) 30%,transparent);box-shadow:inset 0 0 0 1px var(--color-reference)"></i>{m.legend_normal({ t: absPct(threshold / 100) })}{#if estimated}&nbsp;<span class="est">{m.est_normal()}</span>{/if}</span>
+		{#if evs.length}<span><i class="box" style="background:var(--color-event)"></i>{m.legend_event()}</span>{/if}
+		{#if missInView}<span><i class="dot" style="background:var(--color-surface);box-shadow:inset 0 0 0 2px var(--color-strain)"></i>{m.legend_miss()}</span>{/if}
 	</div>
 	<button type="button" class="linkbtn" aria-expanded={table} onclick={() => (table = !table)}>{table ? m.table_hide() : m.table_view()}</button>
 </div>
@@ -279,6 +314,10 @@
 {/if}
 
 <style>
-	svg { max-width: 100%; touch-action: pan-y; }
+	/* The box height is fixed per container width (the same breakpoint as `narrow`), so the server render and the re-measured
+	   client render occupy the same space */
+	.gc { container-type: inline-size; }
+	svg { width: 100%; height: 428px; touch-action: pan-y; }
+	@container (max-width: 559px) { svg { height: 378px; } }
 	svg:focus-visible { outline-offset: 4px; }
 </style>
