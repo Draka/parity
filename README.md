@@ -10,7 +10,7 @@ embed.
 
 Built for the CoinGecko × Solana **Long Tail** hackathon (Analytics, Data & Media).
 
-- **Live demo:** https://&lt;TBD&gt;.vercel.app
+- **Live demo:** https://parity-six-eta.vercel.app
 - **Video (≤ 3 min):** _coming soon_
 
 ![The home page: the ranking by hours at par and all 12 tokens on one scale](docs/home.png)
