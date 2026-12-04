@@ -15,7 +15,7 @@ export default defineConfig({
 			compilerOptions: {
 				runes: ({ filename }) => (filename.split(/[/\\]/).includes('node_modules') ? undefined : true)
 			},
-			adapter: adapter()
+			adapter: adapter({ runtime: 'nodejs22.x' })
 		}),
 		// UI text: messages/{en,es}.json -> src/lib/paraglide. Saved choice (cookie), then the browser language, then English.
 		paraglideVitePlugin({
