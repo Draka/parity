@@ -191,6 +191,7 @@ export function assetPayload(result, symbol, live, meta) {
 		rule: RULE_INFO,
 		attribution: ATTRIBUTION,
 		...summary(r, a, live),
+		pair: a.symbol === 'USDC' || a.symbol === 'USDT' ? pairAnchor({ usdc: live.simplePrice?.['usd-coin']?.usd, tether: live.simplePrice?.tether?.usd }) : null,
 		window: { from: result.endHour - result.days * 86400, to: result.endHour, days: result.days },
 		series: r.rows.map((/** @type {any} */ h) => {
 			/** @type {Record<string, any>} */

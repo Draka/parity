@@ -233,7 +233,7 @@ export function nearMisses(rows, res, cfg, { asOfHour = Infinity, C = RULE } = {
 			const reason = g[0].reason;
 			return {
 				start: g[0].t,
-				end: g.at(-1).t + H,
+				end: /** @type {{ t: number }} */ (g.at(-1)).t + H,
 				hours: g.length,
 				peak_bp: +peak.dev.toFixed(1),
 				gap_at_peak_bp: +peak.g.toFixed(1),
