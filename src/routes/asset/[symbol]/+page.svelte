@@ -53,6 +53,7 @@
 	const s30 = $derived(a.scores?.d30 ?? null);
 	const s90 = $derived(a.scores?.d90 ?? null);
 	const commonNow = $derived((a.common_mode ?? []).some((/** @type {any} */ c) => c.end >= a.as_of - 48 * 3600));
+	const btcCommonNow = $derived((a.btc_common_mode ?? []).some((/** @type {any} */ c) => c.end >= a.as_of - 48 * 3600));
 </script>
 
 <svelte:head><title>{m.asset_title({ name: a.symbol, ref: refPhrase(a.symbol) })}</title></svelte:head>
@@ -117,9 +118,12 @@
 				<p class="asof" style="margin-top:10px">{m.eurc_anchor({ value: fixed(a.anchor.value, 4) })}</p>
 			{:else if !isLst && def.refKind === 'par'}
 				<p class="asof" style="margin-top:10px">{m.usdc_quoted_note()}</p>
+			{:else if def.refKind === 'btc'}
+				<p class="asof" style="margin-top:10px">{m.btc_close_note()}</p>
 			{/if}
 		{/if}
 		{#if commonNow}<div class="banner" role="status" style="margin-top:14px"><b>{m.anchor_suspect()}</b><span>{m.common_mode_banner()}</span></div>{/if}
+		{#if btcCommonNow}<div class="banner" role="status" style="margin-top:14px"><b>{m.btc_ref_suspect()}</b><span>{m.btc_common_mode_banner()}</span></div>{/if}
 
 		<section class="sheet chartsheet" aria-labelledby="g-h">
 			<div class="chartbar">
@@ -158,7 +162,7 @@
 								{@const e = h.e}
 								<tr id={e.id} class:greyed={e.confidence === 'single_pool'}>
 									<td class="nowrap"><b>{whenShort(e.start)}</b> UTC</td>
-									<td>{m.event_vs_normal({ pct: absPct(e.peak_bp / 100), dir: dirWord(e) })} · {poolsAgree(e)} · {m.traded({ usd: fmtUsd(e.usd_volume) })}{#each e.annotations as an}{#if an.code === 'pair_event' && an.label}{' · '}{m.pair_dislocation()}{:else if an.code === 'lst_episode'}{' · '}{m.lst_episode({ assets: an.assets.join(', ') })}{:else if an.code === 'usd_anchor_suspect'}{' · '}{m.anchor_suspect()}{/if}{/each}</td>
+									<td>{m.event_vs_normal({ pct: absPct(e.peak_bp / 100), dir: dirWord(e) })} · {poolsAgree(e)} · {m.traded({ usd: fmtUsd(e.usd_volume) })}{#each e.annotations as an}{#if an.code === 'pair_event' && an.label}{' · '}{m.pair_dislocation()}{:else if an.code === 'lst_episode'}{' · '}{m.lst_episode({ assets: an.assets.join(', ') })}{:else if an.code === 'usd_anchor_suspect'}{' · '}{m.anchor_suspect()}{:else if an.code === 'btc_reference_suspect'}{' · '}{m.btc_ref_suspect()}{/if}{/each}</td>
 									<td class="r gap">{fmtGap(e.gap_at_peak_bp / 100)}{#if e.estimated}<span class="est">{m.est()}</span>{/if}</td><td class="r hide-s">{e.hours}</td>
 									<td><TierChip tier={e.severity} greyed={e.confidence === 'single_pool'} /></td>
 								</tr>

@@ -51,7 +51,7 @@
 						{#each events as e (e.id)}
 							<tr id={e.id} class:greyed={e.confidence === 'single_pool'}>
 								<td class="nowrap"><a href="/asset/{slug(e.symbol)}?range=90#{e.id}"><b>{whenShort(e.start)}</b></a> UTC</td>
-								<td><b>{e.symbol}</b> {m.event_vs_normal({ pct: absPct(e.peak_bp / 100), dir: dirWord(e) })} · {poolsAgree(e)} · {m.traded({ usd: fmtUsd(e.usd_volume) })}{#each e.annotations as an}{#if an.code === 'pair_event' && an.label}{' · '}{m.pair_dislocation()}{:else if an.code === 'lst_episode'}{' · '}{m.lst_episode({ assets: an.assets.join(', ') })}{:else if an.code === 'usd_anchor_suspect'}{' · '}{m.anchor_suspect()}{/if}{/each}</td>
+								<td><b>{e.symbol}</b> {m.event_vs_normal({ pct: absPct(e.peak_bp / 100), dir: dirWord(e) })} · {poolsAgree(e)} · {m.traded({ usd: fmtUsd(e.usd_volume) })}{#each e.annotations as an}{#if an.code === 'pair_event' && an.label}{' · '}{m.pair_dislocation()}{:else if an.code === 'lst_episode'}{' · '}{m.lst_episode({ assets: an.assets.join(', ') })}{:else if an.code === 'usd_anchor_suspect'}{' · '}{m.anchor_suspect()}{:else if an.code === 'btc_reference_suspect'}{' · '}{m.btc_ref_suspect()}{/if}{/each}</td>
 								<td class="r gap">{fmtGap(e.gap_at_peak_bp / 100)}{#if e.estimated}<span class="est">{m.est()}</span>{/if}</td><td class="r hide-s">{e.hours}</td>
 								<td><TierChip tier={e.severity} greyed={e.confidence === 'single_pool'} /></td>
 							</tr>

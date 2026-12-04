@@ -1,6 +1,8 @@
 // Per-pool hourly gaps: turns OHLCV candles (token mode, volume in partner units) into rows of gaps in bp versus the
 // asset's reference unit (docs/DATA.md 1.3). The close happens at the END of a candle, so every reference is read at start + 1 h.
-import { eurUsd, partnerUsd, ref } from './refs.js';
+// A market reference (bitcoin, SOL in USD) is read AT that close and never carried forward to it: the open hour and an hour whose
+// closing reference is not published yet have no BTC-wrapper gap (refs.js `atClose`).
+import { eurUsd, partnerUsd, refClose } from './refs.js';
 import { H } from './math.js';
 
 /** @typedef {[number, number, number, number, number, number]} Candle ts, o, h, l, c, v */
@@ -35,8 +37,9 @@ export function priceInRef(asset, pool, c, tEnd, ctx) {
 			return c / eurUsd(ctx.refs, tEnd);
 		case 'cbBTC':
 		case 'WBTC':
-			if (pool.partner === 'USDC') return c / ref(ctx.refs, 'btcUsd', tEnd);
-			if (pool.partner === 'SOL') return (c * ref(ctx.refs, 'solUsd', tEnd)) / ref(ctx.refs, 'btcUsd', tEnd);
+			// The pool close and the bitcoin (and SOL) price must be from the same moment, the close at tEnd
+			if (pool.partner === 'USDC') return c / refClose(ctx.refs, 'btcUsd', tEnd);
+			if (pool.partner === 'SOL') return (c * refClose(ctx.refs, 'solUsd', tEnd)) / refClose(ctx.refs, 'btcUsd', tEnd);
 			return NaN;
 		default:
 			return ctx.fair ? c / ctx.fair.rateAt(tEnd) : NaN;

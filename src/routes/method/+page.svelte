@@ -93,6 +93,10 @@
 	<p>{m.method_pair_p1()}</p>
 	<p>{m.method_pair_p2()}</p>
 
+	<h2 id="btc">{m.method_btc_h()}</h2>
+	<p>{m.method_btc_p1()}</p>
+	<p>{m.method_btc_p2()}</p>
+
 	<h2 id="lst">{m.method_lst_h()}</h2>
 	<p>{m.method_lst_p()}</p>
 </div>

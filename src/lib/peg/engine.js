@@ -4,8 +4,8 @@ import { ASSETS, RULE, assetBySymbol, withDeps } from './registry.js';
 import { buildFairModel, decodeFairNow, estimateBand } from './fair.js';
 import { DAY, H, hourOf, median, round } from './math.js';
 import { notesFor } from './notes.js';
-import { attributePairEvent, commonMode, overlapsCommonMode } from './pair.js';
-import { eurUsd, hourMap, ref } from './refs.js';
+import { attributePairEvent, btcCommonMode, commonMode, overlapsCommonMode } from './pair.js';
+import { eurUsd, hourMap, ref, refClose } from './refs.js';
 import { analyze, consensus, nearMisses, severity } from './rule.js';
 import { buildRows, candleMap } from './series.js';
 import { atParScore, rankAtPar } from './score.js';
@@ -112,6 +112,8 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 	const assets = {};
 	/** @type {Record<string, Map<number, number>>} */
 	const devByAsset = {};
+	/** @type {Record<string, Map<number, number>>} deviation of the hours that qualified (pools agreeing), for the BTC reference check */
+	const flaggedByAsset = {};
 	for (const asset of ASSETS.filter((a) => want.includes(a.symbol))) {
 		if (asset.cls === 'lst' && !fair[asset.symbol]) {
 			assets[asset.symbol] = unmeasured(asset, fairWhy[asset.symbol] ?? 'chain_read_failed');
@@ -143,8 +145,10 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 			.filter((m) => m.end > shownFrom)
 			.map((m) => ({ ...m, id: `${asset.symbol}-nm-${m.start}`, symbol: asset.symbol, T: asset.T }));
 		devByAsset[asset.symbol] = new Map(shown.filter((h) => h.dev !== null).map((h) => [h.t, /** @type {number} */ (h.dev)]));
+		flaggedByAsset[asset.symbol] = new Map(shown.filter((h) => h.flagged).map((h) => [h.t, /** @type {number} */ (h.dev)]));
 
-		// Live gap: the latest consensus (the current partial hour when it has one). LSTs use today's exact on-chain rate.
+		// Live gap: the latest consensus (the current partial hour when it has one). LSTs use today's exact on-chain rate. The BTC wrappers
+		// never have an open-hour consensus (their reference is read at the close, series.js), so theirs is the latest published close.
 		const latestHour = res.partial ? { t: res.partial.t, partial: true } : last ? { t: last.t, partial: last.t >= endHour } : null;
 		const liveCons = latestHour ? cons.find((c) => c.t === latestHour.t) : null;
 		/** @type {any} */
@@ -167,7 +171,8 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 				pools: liveCons.el.length,
 				pools_listed: asset.pools.length,
 				usd_volume: Math.round(liveCons.v),
-				fair_rate: model ? model.rateNow : null
+				fair_rate: model ? model.rateNow : null,
+				reference_suspect: false
 			};
 		}
 		// "event" only with an event (D qualifying hours) open. A flagged open hour, or a complete hour past T from its normal, is "watch".
@@ -181,9 +186,11 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 			rows: shown,
 			events,
 			misses,
-			// USD value of one reference unit at the latest hour (null for the dollar): converts values already fetched, nothing more
+			// USD value of one reference unit (null for the dollar): converts values already fetched, nothing more. For the BTC wrappers it
+			// is the bitcoin price at the close the live gap was read at, so the market price and the reference shown are from one moment.
 			ref_usd: (() => {
-				const v = asset.ref === 'SOL' ? ref(refs, 'solUsd', endHour) : asset.ref === 'BTC' ? ref(refs, 'btcUsd', endHour) : asset.ref === 'EUR' ? eurUsd(refs, endHour) : null;
+				const at = asset.ref === 'BTC' && live && !live.partial ? live.t + H : endHour;
+				const v = asset.ref === 'SOL' ? ref(refs, 'solUsd', at) : asset.ref === 'BTC' ? (at === endHour ? ref(refs, 'btcUsd', at) : refClose(refs, 'btcUsd', at)) : asset.ref === 'EUR' ? eurUsd(refs, at) : null;
 				return v !== null && Number.isFinite(v) ? v : null;
 			})(),
 			live,
@@ -213,7 +220,22 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 			e.annotations.push({ code: 'pair_event', attribution: attr.kind, usdc_move_bp: attr.usdc_move_bp, usdt_move_bp: attr.usdt_move_bp, label: attr.kind === 'pair_dislocation' ? 'USDC/USDT pair dislocation' : null });
 		}
 	}
+	// BTC reference check: cbBTC and WBTC (two custodians, two sets of pools) qualifying in the same hour, the same way, by a similar
+	// amount point at the bitcoin reference they share, not at the wrappers. Their events are annotated; a live reading in such an hour
+	// is not "watch" but carries `reference_suspect`.
+	const btcModes = btcCommonMode(flaggedByAsset, assetBySymbol('cbBTC')?.T ?? 50);
+	for (const sym of ['cbBTC', 'WBTC']) {
+		const a = assets[sym];
+		if (!a) continue;
+		overlapsCommonMode(a.events, btcModes).forEach((hit, i) => hit && a.events[i].annotations.push({ code: 'btc_reference_suspect', text: 'cbBTC and WBTC moved the same way by a similar amount in the same hours: the bitcoin reference they share may be the one that is off.' }));
+		if (a.live) {
+			const lt = a.live.t;
+			const suspect = !a.live.partial && btcModes.some((r) => lt >= r.start && lt < r.end);
+			a.live.reference_suspect = suspect;
+			if (suspect && a.state === 'watch') a.state = 'normal';
+		}
+	}
 	groupEpisodes(events);
 	events.sort((a, b) => b.start - a.start || a.symbol.localeCompare(b.symbol));
-	return { asOf: now, endHour, days, assets, events, commonMode: modes, degraded: bundle.degraded ?? [] };
+	return { asOf: now, endHour, days, assets, events, commonMode: modes, btcCommonMode: btcModes, degraded: bundle.degraded ?? [] };
 }

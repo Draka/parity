@@ -53,6 +53,8 @@
 	};
 	// A common-mode run in the last 48 hours: the dollar stables moved together, so USDC itself may have moved
 	const commonNow = $derived((a.common_mode ?? []).some((/** @type {any} */ c) => c.end >= asOf - 48 * 3600));
+	// The same for the two bitcoin wrappers: the bitcoin reference they share may be off
+	const btcCommonNow = $derived((a.btc_common_mode ?? []).some((/** @type {any} */ c) => c.end >= asOf - 48 * 3600));
 
 	// Fresh data every 5 minutes while the page is open; the server caches, so this is cheap
 	onMount(() => {
@@ -121,6 +123,7 @@
 </section>
 
 {#if commonNow}<div class="banner" role="status"><b>{m.anchor_suspect()}</b><span>{m.common_mode_banner()}</span></div>{/if}
+{#if btcCommonNow}<div class="banner" role="status"><b>{m.btc_ref_suspect()}</b><span>{m.btc_common_mode_banner()}</span></div>{/if}
 
 <section class="sheet ruler-wrap" aria-labelledby="ruler-h">
 	<div class="ruler-head">

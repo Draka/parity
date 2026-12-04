@@ -185,6 +185,7 @@ export function assetsPayload(result, live, meta) {
 			note: 'On chain USDC and USDT are mirror images of one pair: the gap is a relative basis, not two pegs. Their absolute USD value is the off-chain CoinGecko price beside it.'
 		},
 		common_mode: result.commonMode,
+		btc_common_mode: result.btcCommonMode,
 		assets: ASSETS.filter((a) => result.assets[a.symbol]).map((a) => summary(result.assets[a.symbol], a, live, { spark: true }))
 	};
 }
@@ -245,7 +246,8 @@ export function assetPayload(result, symbol, live, meta) {
 		near_misses: newest(r.misses, 40),
 		notes: r.notes,
 		// Cross-asset context, the same as /api/assets: the rank above comes from the shared full computation too
-		common_mode: ['PYUSD', 'USDT', 'USDe'].includes(a.symbol) ? result.commonMode : []
+		common_mode: ['PYUSD', 'USDT', 'USDe'].includes(a.symbol) ? result.commonMode : [],
+		btc_common_mode: a.cls === 'btc-wrapper' ? result.btcCommonMode : []
 	};
 }
 

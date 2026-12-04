@@ -5,6 +5,8 @@
 //  - Everything else is measured against USDC at par: if USDC itself depegs by x, every USDC-quoted stable moves together.
 //    When PYUSD, USDT and USDe all sit at least T from their baselines on the same side in one hour, that hour is "USD anchor suspect (USDC)".
 //    Untested on real data (no USDC depeg exists in the window): an annotation, not a gate.
+//  - The same check for the two bitcoin wrappers: both measured against one CoinGecko bitcoin price, so cbBTC and WBTC qualifying together
+//    by a similar amount is "BTC reference suspect".
 import { H } from './math.js';
 
 /**
@@ -49,13 +51,15 @@ export function attributePairEvent(ev, offchain, T = 15) {
 }
 
 /**
- * Hours in which PYUSD, USDT and USDe all deviate at least T from their baselines on the same side.
- * @param {Record<string, Map<number, number>>} devByAsset hour start -> deviation bp (only hours with a baseline), for PYUSD, USDT, USDe
+ * Hours in which every one of `names` deviates at least T from its baseline on the same side, and (with `maxSpread`) by amounts
+ * within `maxSpread` bp of one another.
+ * @param {Record<string, Map<number, number>>} devByAsset hour start -> deviation bp (only hours with a baseline)
  * @param {number} T
+ * @param {string[]} [names] default PYUSD, USDT, USDe (the USDC-quoted stables)
+ * @param {number} [maxSpread]
  * @returns {{ start: number, end: number, direction: 'below' | 'above' }[]} merged runs of consecutive hours
  */
-export function commonMode(devByAsset, T = 15) {
-	const names = ['PYUSD', 'USDT', 'USDe'];
+export function commonMode(devByAsset, T = 15, names = ['PYUSD', 'USDT', 'USDe'], maxSpread = Infinity) {
 	const maps = names.map((n) => devByAsset[n]);
 	if (maps.some((m) => !m)) return [];
 	/** @type {{ start: number, end: number, direction: 'below' | 'above' }[]} */
@@ -65,6 +69,8 @@ export function commonMode(devByAsset, T = 15) {
 		if (ds.some((d) => d === undefined || Math.abs(d) < T)) continue;
 		const s = Math.sign(/** @type {number} */ (ds[0]));
 		if (!ds.every((d) => Math.sign(/** @type {number} */ (d)) === s)) continue;
+		const vals = /** @type {number[]} */ (ds);
+		if (Math.max(...vals) - Math.min(...vals) > maxSpread) continue;
 		const last = out.at(-1);
 		const dir = s < 0 ? 'below' : 'above';
 		if (last && last.end === t && last.direction === dir) last.end = t + H;
@@ -72,6 +78,15 @@ export function commonMode(devByAsset, T = 15) {
 	}
 	return out;
 }
+
+/**
+ * BTC reference check: hours in which cbBTC and WBTC both QUALIFY (at least T from their own normals with their pools agreeing) on the
+ * same side, by amounts within T of each other. Two custodians and two sets of pools moving together point at the bitcoin price they are
+ * both measured against. An annotation and a guard on the live state, never a gate on events.
+ * @param {Record<string, Map<number, number>>} flaggedByAsset hour start -> deviation bp, qualifying hours only
+ * @param {number} T
+ */
+export const btcCommonMode = (flaggedByAsset, T = 50) => commonMode(flaggedByAsset, T, ['cbBTC', 'WBTC'], T);
 
 /**
  * Marks events that overlap a common-mode run.
