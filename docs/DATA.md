@@ -10,7 +10,7 @@ Buildable, with these constraints the engine and UI must respect:
 2. **Use hourly CLOSES of a multi-pool consensus, never low/high.** Wicks are everywhere: in 185 days an hour had a pool low/high at 25 bp or more from par in 2,623 of 4,438 hours for the USDC/USDT pools, versus 805 hours for closes and 0 to 1 events after the consensus and duration rules.
 3. **USDC cannot be measured against USD on chain.** On chain it is only measurable against USDT. Its absolute peg needs an off-chain anchor (section 1.4).
 4. **LST fair value is exact now for all five, exact history for JitoSOL and mSOL, estimate-only history for bSOL, JupSOL, INF** (section 4).
-5. **Quiet market.** Under a sane rule there are few events: 12 in 185 days across 12 assets, of which 3 are one cross-LST episode (section 3). The UI must have a good empty state and show "wobbles" and the stability ranking, not only events.
+5. **Quiet market.** Under a sane rule there are few events: 11 in 185 days across 12 assets, of which 4 are one cross-LST episode (section 3). The UI must have a good empty state and show "wobbles" and the stability ranking, not only events.
 6. **CoinGecko's own off-chain coin prices are only a sanity flag.** They glitch (mSOL showed -10% on 2026-06-28 while every pool said -15 bp; CG's EUR conversion jumped 1.1569 to 1.1472 for 4 hours on 2026-08-16). Never let them create or end an event.
 
 No hard blocker.
@@ -132,7 +132,7 @@ Events by minimum duration, cell = D 1h / 2h / 4h / 8h:
 | JupSOL | T10: 12/2/1/0 | T15: 2 | |
 | INF | T15: 21/8/0/0 | T25: 1 | |
 
-Resulting 12 events (`tests/fixtures/_derived/events_rule_v1.json`):
+Resulting 11 distinct events (the USDC/USDT pair event is reported on both rows) (`tests/fixtures/_derived/events_rule_v1.json`):
 
 | Asset | Start (UTC) | Peak vs baseline | Hours | Pools | Volume | Real? |
 |---|---|---|---|---|---|---|
@@ -149,7 +149,7 @@ Resulting 12 events (`tests/fixtures/_derived/events_rule_v1.json`):
 
 - 2026-10-30 USDe and 2026-10-31 EURC: caught (table).
 - 2026-08-22 LST spike: caught for 4 of 5 LSTs; JitoSOL has 3 deep pools and did not breach 15 bp for 2 hours.
-- USDe -104 bp daily on 2026-02-10 (CG, 365d daily data) and +50 bp 2026-01-19: the Solana pool saw -43 bp (2026-02-09) and -41 bp (2026-01-18) in `_events/usde_feb_*`, on **$1 to $2k of daily volume**. With the $250 floor only 3 events appear in Dec 25 to Feb 20 (1-18 Jan 17 -32 bp, Jan 18 -41 bp, Feb 1 -50 bp); at $500 none. This window predates the active USDe/USDG pools. So the rule does not catch Feb 2026 reliably: thin-pool volume is the limiting factor, say so in the UI ("USDe on Solana is thinly traded; CEX moved 104 bp, Solana pools moved 43 bp").
+- USDe -104 bp daily on 2026-02-10 (CG, 365d daily data) and +50 bp 2026-01-19: the Solana pool saw -43 bp (2026-02-09) and -41 bp (2026-01-18) in `_events/usde_feb_*`, on **$1 to $2k of daily volume**. With the $250 floor only 3 events appear in Dec 25 to Feb 20 (Jan 17 -32 bp, Jan 18 -41 bp, Feb 1 -50 bp); at $500 none. This window predates the active USDe/USDG pools. So the rule does not catch Feb 2026 reliably: thin-pool volume is the limiting factor, say so in the UI ("USDe on Solana is thinly traded; CEX moved 104 bp, Solana pools moved 43 bp").
 - cbBTC 2026-06-01 to 06-13: CG shows cbBTC 2 to 6 % away from bitcoin (daily); the hourly pool-versus-daily-BTC calc gives daily closes -700 to +409 bp. Not usable: the daily reference is too coarse in a volatile week and CG's own cbBTC series looks glitched. Excluded from calibration; no claim either way.
 - mSOL 2026-06-27 to 06-30: CG shows -10 %, the pools show -12 to -19 bp every day. **CG glitch**, ignored. This is why off-chain prices cannot drive events.
 
