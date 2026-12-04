@@ -115,6 +115,17 @@ export function assetsPayload(result, live, meta) {
 	};
 }
 
+/** Near misses out: the same fields as the engine, newest first. @param {any} m an engine near miss */
+export function missOut(m) {
+	return {
+		id: m.id, symbol: m.symbol, start: m.start, end: m.end, hours: m.hours, direction: m.direction, peak_bp: m.peak_bp, gap_at_peak_bp: m.gap_at_peak_bp,
+		baseline_bp: m.baseline_bp, threshold_bp: m.T, reason: m.reason, needed: m.needed, pools: m.pools, usd_volume: m.usd_volume
+	};
+}
+
+/** @param {any[]} list @param {number} cap */
+const newest = (list, cap) => [...list].sort((a, b) => b.start - a.start || a.symbol.localeCompare(b.symbol)).slice(0, cap).map(missOut);
+
 /** @param {any} e an engine event */
 export function eventOut(e) {
 	return {
@@ -154,6 +165,8 @@ export function assetPayload(result, symbol, live, meta) {
 			return o;
 		}),
 		events: r.events.map(eventOut),
+		near_misses_count: r.misses.length,
+		near_misses: newest(r.misses, 40),
 		notes: r.notes
 	};
 }
@@ -173,7 +186,9 @@ export function eventsPayload(result, meta) {
 		attribution: ATTRIBUTION,
 		window_days: result.days,
 		count: result.events.length,
-		events: result.events.map(eventOut)
+		events: result.events.map(eventOut),
+		near_misses_count: Object.values(result.assets).reduce((n, a) => n + a.misses.length, 0),
+		near_misses: newest(Object.values(result.assets).flatMap((a) => a.misses), 80)
 	};
 }
 

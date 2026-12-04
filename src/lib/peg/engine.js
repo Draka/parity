@@ -6,7 +6,7 @@ import { DAY, H, hourOf, median, round } from './math.js';
 import { notesFor } from './notes.js';
 import { attributePairEvent, commonMode, overlapsCommonMode } from './pair.js';
 import { hourMap } from './refs.js';
-import { analyze, consensus, severity } from './rule.js';
+import { analyze, consensus, nearMisses, severity } from './rule.js';
 import { buildRows, candleMap } from './series.js';
 import { rankStability, stabilityScore } from './score.js';
 
@@ -104,6 +104,9 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 		const events = res.events
 			.filter((e) => e.end > shownFrom)
 			.map((e) => ({ ...e, id: `${asset.symbol}-${e.start}`, symbol: asset.symbol, severity: severity(e.peak_bp, asset.T), T: asset.T, episode: null, annotations: [] }));
+		const misses = nearMisses(rows, res, asset, { asOfHour: endHour })
+			.filter((m) => m.end > shownFrom)
+			.map((m) => ({ ...m, id: `${asset.symbol}-nm-${m.start}`, symbol: asset.symbol, T: asset.T }));
 		devByAsset[asset.symbol] = new Map(shown.filter((h) => h.dev !== null).map((h) => [h.t, /** @type {number} */ (h.dev)]));
 
 		// Live gap: the latest consensus (the current partial hour when it has one). LSTs use today's exact on-chain rate.
@@ -136,6 +139,7 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 			symbol: asset.symbol,
 			rows: shown,
 			events,
+			misses,
 			live,
 			state,
 			scores: { d30: s30, d90: s90, rank: /** @type {number | null} */ (null) },

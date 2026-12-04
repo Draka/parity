@@ -165,3 +165,84 @@ export function severity(peakBp, T) {
 	if (a > 5 * T || a > 100) return 'major';
 	return a < 2 * T ? 'wobble' : 'depeg';
 }
+
+/**
+ * @typedef {object} NearMiss
+ * @property {number} start first hour (unix s)
+ * @property {number} end last hour + 1 h
+ * @property {number} hours hours in the group
+ * @property {number} peak_bp largest deviation from the baseline, signed
+ * @property {number} gap_at_peak_bp
+ * @property {number} baseline_bp
+ * @property {'below' | 'above'} direction
+ * @property {'too_short' | 'pools_disagree' | 'below_volume_floor'} reason
+ * @property {number} needed the rule's requirement the group failed: hours (too_short), pools (pools_disagree), USD per pool-hour (below_volume_floor)
+ * @property {number} pools eligible pools in the peak hour (0 when none was eligible)
+ * @property {number} usd_volume USD traded in the group
+ */
+
+/**
+ * Moves past the threshold that did not become an event, with the reason. Pure reading of the rule's inputs: it never changes the
+ * hours or events `analyze` returns.
+ * - `too_short`: qualifying hours, but fewer than D in a row (needs D);
+ * - `pools_disagree`: the consensus was past T but fewer than min(2, pools) pools were (needs 2);
+ * - `below_volume_floor`: a pool closed past T from its asset's baseline in an hour where no pool reached the volume floor (needs $250).
+ * @param {Row[]} rows @param {ReturnType<typeof analyze>} res @param {{ T: number, D?: number }} cfg
+ * @param {{ asOfHour?: number, C?: typeof RULE }} [opts]
+ * @returns {NearMiss[]}
+ */
+export function nearMisses(rows, res, cfg, { asOfHour = Infinity, C = RULE } = {}) {
+	const D = cfg.D ?? C.MIN_QUALIFYING_HOURS;
+	const inEvent = (/** @type {number} */ t) => res.events.some((e) => t >= e.start && t < e.end);
+	/** @type {{ t: number, dev: number, base: number, g: number, reason: NearMiss['reason'], n: number, v: number }[]} */
+	const pts = [];
+	for (const h of res.hours) {
+		if (h.base === null || h.dev === null || inEvent(h.t) || Math.abs(h.dev) < cfg.T) continue;
+		pts.push({ t: h.t, dev: h.dev, base: h.base, g: h.g, reason: h.flagged ? 'too_short' : 'pools_disagree', n: h.n, v: h.v });
+	}
+	const have = new Map(res.hours.map((h) => [h.t, h]));
+	let base = /** @type {number | null} */ (null);
+	for (const r of rows) {
+		if (r.t >= asOfHour) break;
+		const h = have.get(r.t);
+		if (h) {
+			base = h.base ?? base;
+			continue;
+		}
+		if (base === null || inEvent(r.t)) continue;
+		const b = base;
+		const off = r.items.filter((i) => Number.isFinite(i.g) && Math.abs(i.g) <= C.MAX_PLAUSIBLE_BP && i.v >= 1 && Math.abs(i.g - b) >= cfg.T);
+		if (!off.length) continue;
+		const top = off.reduce((a, i) => (Math.abs(i.g - b) > Math.abs(a.g - b) ? i : a));
+		pts.push({ t: r.t, dev: top.g - b, base: b, g: top.g, reason: 'below_volume_floor', n: 0, v: off.reduce((s, i) => s + i.v, 0) });
+	}
+	pts.sort((a, b) => a.t - b.t);
+	/** @type {(typeof pts)[]} */
+	const groups = [];
+	for (const p of pts) {
+		const g = groups.at(-1);
+		const last = g?.at(-1);
+		const gapOk = last && (last.reason === 'too_short' ? (p.t - last.t) / H <= C.CLUSTER_GAP_HOURS + 1 : p.t - last.t <= H);
+		if (g && last && last.reason === p.reason && Math.sign(last.dev) === Math.sign(p.dev) && gapOk) g.push(p);
+		else groups.push([p]);
+	}
+	return groups
+		.filter((g) => g[0].reason !== 'too_short' || g.length < D)
+		.map((g) => {
+			const peak = g.reduce((a, x) => (Math.abs(x.dev) > Math.abs(a.dev) ? x : a));
+			const reason = g[0].reason;
+			return {
+				start: g[0].t,
+				end: g.at(-1).t + H,
+				hours: g.length,
+				peak_bp: +peak.dev.toFixed(1),
+				gap_at_peak_bp: +peak.g.toFixed(1),
+				baseline_bp: +peak.base.toFixed(1),
+				direction: peak.dev < 0 ? 'below' : 'above',
+				reason,
+				needed: reason === 'too_short' ? D : reason === 'pools_disagree' ? 2 : C.POOL_MIN_USD,
+				pools: peak.n,
+				usd_volume: Math.round(g.reduce((s, x) => s + x.v, 0))
+			};
+		});
+}

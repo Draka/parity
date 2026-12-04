@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { computeAll } from '#lib/peg/engine.js';
-import { analyze, consensus, severity } from '#lib/peg/rule.js';
+import { analyze, consensus, nearMisses, severity } from '#lib/peg/rule.js';
 import { H } from '#lib/peg/math.js';
 import { fixtureBundle, referenceEvents } from './helpers/fixture-source.js';
 
@@ -145,4 +145,35 @@ test('severity: below 2x T wobble, 2x to 5x depeg, above 5x (or 100 bp) major', 
 	assert.equal(severity(-76, 15), 'major');
 	assert.equal(severity(101, 50), 'major');
 	assert.equal(severity(100, 50), 'depeg');
+});
+
+test('near misses: a lone qualifying hour is too_short, a split verdict is pools_disagree, a thin print is below the volume floor; events are unchanged', () => {
+	const calm = Array.from({ length: 40 }, () => [0, 0]);
+	const perHour = [...calm, [30, 30], ...calm.slice(0, 6), [60, -10], ...calm.slice(0, 6)];
+	const rs = rows(perHour);
+	// Thin print: one pool far away at $20 in an hour where no pool reached $250
+	rs.push({ t: T0 + rs.length * H, items: [{ id: 'p0', dex: 'd', g: 60, v: 20 }] });
+	const before = analyze(rs, { T: 15, D: 2 });
+	const nm = nearMisses(rs, before, { T: 15, D: 2 });
+	assert.deepEqual(before.events, []);
+	assert.deepEqual(nm.map((m) => m.reason), ['too_short', 'pools_disagree', 'below_volume_floor']);
+	assert.equal(nm[0].needed, 2);
+	assert.equal(nm[0].hours, 1);
+	assert.equal(nm[1].needed, 2);
+	assert.equal(nm[2].needed, 250);
+	// Events and hours are exactly what analyze returned before (nearMisses is a pure reading)
+	assert.deepEqual(analyze(rs, { T: 15, D: 2 }), before);
+});
+
+test('near misses never overlap an event and the engine returns them per asset', () => {
+	const r = computeAll(fixtureBundle(), { days: 185, warmupDays: 0 });
+	let total = 0;
+	for (const a of Object.values(r.assets)) {
+		total += a.misses.length;
+		for (const m of a.misses) {
+			assert.ok(!a.events.some((e) => m.start >= e.start && m.start < e.end), `${a.symbol} ${m.start}`);
+			assert.ok(['too_short', 'pools_disagree', 'below_volume_floor'].includes(m.reason));
+		}
+	}
+	assert.ok(total > 0);
 });
