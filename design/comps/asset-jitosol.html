@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JitoSOL vs its on-chain fair value · Parity</title>
+<link rel="stylesheet" href="parity.css">
+<script src="parity.js"></script>
+</head>
+<body>
+<header class="topbar">
+	<div class="wrap">
+		<a class="brand" href="home.html"><span class="logo"></span>Parity</a>
+		<nav class="nav" aria-label="Main"><a href="home.html" aria-current="page">Assets</a><a href="home.html#events">Events</a><a href="badges.html">Embed</a><a href="home.html#rule">Method</a></nav>
+		<div class="tools">
+			<span class="sample"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.8v3.6M8 11.1v.1"/></svg>Sample figures</span>
+			<div class="seg" role="group" aria-label="Language"><button aria-pressed="true">EN</button><button aria-pressed="false">ES</button></div>
+			<button class="iconbtn" aria-label="Switch to dark theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg></button>
+		</div>
+	</div>
+</header>
+
+<main class="wrap">
+	<nav class="crumbs" aria-label="Breadcrumb"><a href="home.html">All 12</a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg><span>Liquid-staked SOL</span></nav>
+	<div class="asset-grid">
+		<div>
+			<div class="ahead">
+				<span class="tok">JI</span>
+				<div><h1 style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">JitoSOL<span id="state"></span></h1><div class="sub">Jito Staked SOL · measured against the SOL its stake pool holds</div></div>
+			</div>
+			<div class="statement">
+				<span class="big gap">−0.14%</span>
+				<span class="words">below its on-chain fair value</span>
+				<span class="bp">−14 bp</span>
+			</div>
+			<p class="asof">Hourly close at 20:00 UTC, 3 Dec 2026 · its normal over 7 days is −0.08%</p>
+
+			<div class="equation" role="group" aria-label="How the gap is computed">
+				<div class="term"><b>$90.15</b><span>Market price</span><em>Median close · 3 pools</em></div>
+				<div class="op">vs</div>
+				<div class="term"><b>$90.27</b><span>Fair value</span><em>per JitoSOL</em></div>
+				<div class="op">=</div>
+				<div class="term ref"><b>1.31481 SOL</b><span>Redeemable per JitoSOL</span><em>Stake pool account, read 19:58 UTC</em></div>
+				<div class="op" style="background:var(--color-sunken)">×</div>
+				<div class="term ref"><b>$68.66</b><span>SOL price</span><em>CoinGecko</em></div>
+			</div>
+
+			<section class="sheet chartsheet" aria-labelledby="g-h">
+				<div class="chartbar">
+					<div><h2 id="g-h">Gap to fair value</h2><p>Hourly closes, last 30 days. The pencil band is the rule’s normal range.</p></div>
+					<div class="ctl">
+						<div class="seg" role="group" aria-label="Range"><button aria-pressed="false">7 d</button><button aria-pressed="true">30 d</button><button aria-pressed="false">90 d</button><button aria-pressed="false">6 m</button></div>
+						<div class="seg" role="group" aria-label="Scale"><button aria-pressed="true">Zoned</button><button aria-pressed="false">Linear</button></div>
+					</div>
+				</div>
+				<div id="gap"></div>
+				<div class="chartnote">
+					<div class="legend"><span><i style="border-color:var(--color-measured)"></i>Gap, hourly close</span><span><i class="box" style="background:color-mix(in oklab,var(--color-reference) 30%,transparent);box-shadow:inset 0 0 0 1px var(--color-reference)"></i>Normal: 7-day median ± 0.15%</span><span><i class="dot" style="background:var(--color-surface);box-shadow:inset 0 0 0 2px var(--color-strain)"></i>Past the threshold, didn’t count</span></div>
+					<a href="#">Table view</a>
+				</div>
+			</section>
+
+			<section class="sheet chartsheet" aria-labelledby="f-h">
+				<div class="chartbar">
+					<div><h2 id="f-h">Market price vs fair value, in SOL</h2><p>Fair value steps up once per epoch as rewards land. The last step is still accruing, so the hours since it are estimated.</p></div>
+				</div>
+				<div id="fair"></div>
+				<div class="chartnote">
+					<div class="legend"><span><i style="border-color:var(--color-measured)"></i>Market, SOL per JitoSOL</span><span><i style="border-color:var(--color-reference)"></i>Fair value, read on-chain</span><span><i class="dash" style="border-color:var(--color-reference)"></i>Estimated accrual since the last read</span></div>
+					<a href="#">Table view</a>
+				</div>
+			</section>
+
+			<div class="section-head" style="margin-top:44px"><div><h2>Events</h2><p>None in the last 90 days. One near miss.</p></div></div>
+			<section class="sheet" style="padding:14px 8px 6px">
+				<table class="evtable">
+					<thead><tr><th>When</th><th>What happened</th><th class="r">Peak</th><th class="r hide-s">Hours</th><th>Why it didn’t count</th></tr></thead>
+					<tbody>
+						<tr><td class="nowrap">21 Nov 14:00</td><td>0.25% past its normal for one hour, back inside the next</td><td class="r gap">−0.33%</td><td class="r hide-s">1</td><td>Needs 2 hours in a row</td></tr>
+					</tbody>
+				</table>
+			</section>
+		</div>
+
+		<aside class="side">
+			<section class="sheet panel" aria-labelledby="m-h">
+				<h2 id="m-h">How it’s measured</h2>
+				<dl>
+					<dt>Reference</dt><dd>SOL redeemable per JitoSOL</dd>
+					<dt>Read from</dt><dd>Jito stake pool <a class="mono" href="#">Jito4APy…Awbb</a></dd>
+					<dt>Formula</dt><dd>total lamports ÷ pool token supply</dd>
+					<dt>Last read</dt><dd>19:58 UTC <span class="muted">· epoch updated 30 h ago</span></dd>
+					<dt>History</dt><dd>Exact, daily since 2023 <span class="muted">· Jito stake pool API, matches the chain</span></dd>
+					<dt>Since last read</dt><dd>Accrual estimated <span class="est">est.</span></dd>
+					<dt>Gap</dt><dd>market ÷ fair value − 1</dd>
+					<dt>Threshold</dt><dd>0.15% from its normal, 2 h</dd>
+				</dl>
+			</section>
+			<section class="sheet panel" aria-labelledby="p-h">
+				<h2 id="p-h">Pools used</h2>
+				<ul class="pools">
+					<li><b>JitoSOL / SOL</b><span class="r">$3.8M</span><span class="m">Orca Whirlpool · <span class="mono">Hp53…QKp</span></span><span class="m r"></span></li>
+					<li><b>JitoSOL / SOL</b><span class="r">$1.1M</span><span class="m">Raydium CLMM · <span class="mono">2uoK…L3Mc</span></span><span class="m r"></span></li>
+					<li><b>JitoSOL / SOL</b><span class="r">$0.7M</span><span class="m">Meteora · <span class="mono">BoeM…H6U</span></span><span class="m r"></span></li>
+				</ul>
+				<p class="muted" style="font-size:0.75rem;margin-top:10px">Price is the median hourly close of these pools, in SOL. Each pool counts once; an hour with under $250 traded in a pool skips that pool.</p>
+			</section>
+			<section class="sheet panel" aria-labelledby="s-h">
+				<h2 id="s-h">Size and record</h2>
+				<dl>
+					<dt>Supply</dt><dd class="num">7,661,843 JitoSOL <span class="muted">· mint, 19:58 UTC</span></dd>
+					<dt>Market value</dt><dd class="num">$690.7M</dd>
+					<dt>Stability</dt><dd class="num">81 <span class="muted">30 d</span> · 84 <span class="muted">90 d</span><br><span class="muted">Share of hours within 0.10% of par</span></dd>
+					<dt>Events</dt><dd>None in 90 days</dd>
+				</dl>
+			</section>
+			<section class="sheet panel" aria-labelledby="e-h">
+				<h2 id="e-h">Embed this</h2>
+				<div id="badge"></div>
+				<div class="codebox"><code>&lt;img src="https://parity.example/badge/jitosol.svg?size=card" alt="JitoSOL vs fair value"&gt;</code><button class="btn btn-quiet btn-sm">Copy</button></div>
+				<p style="font-size:0.8125rem;margin-top:10px"><a href="badges.html">All sizes and themes</a></p>
+			</section>
+		</aside>
+	</div>
+</main>
+
+<footer class="foot">
+	<div class="wrap">
+		<span>Pools, prices and hourly candles: <b>CoinGecko</b> API (onchain). Fair value and supply: <b>Solana RPC</b>; fair value history: Jito stake pool API.</span>
+		<span>Read-only. Not financial advice. Sample figures.</span>
+	</div>
+</footer>
+
+<script>
+P.ready(() => {
+	document.querySelector('.logo').innerHTML = P.logo();
+	document.getElementById('state').innerHTML = P.chip('drift');
+	const a = P.assets.find((x) => x.slug === 'jitosol');
+	const values = P.seriesFor(a);
+	const n = values.length, start = P.NOW - (n - 1) * P.HOUR;
+	const narrow = innerWidth < 760;
+	const ticks = P.dayTicks(start, n, narrow ? 10 : 5).filter((t) => !narrow || true);
+	P.gapChart(document.getElementById('gap'), {
+		values, start, xTicks: ticks, h: narrow ? 240 : 290, base: P.baseline(values), T: a.T,
+		padR: narrow ? 8 : 64, padL: narrow ? 50 : 58,
+		misses: [{ i: P.idx(21, 14), title: 'Didn’t count', label: '1 hour past its normal; needs 2', dx: 14, dy: 26 }],
+		aria: 'JitoSOL gap to fair value, hourly, last 30 days',
+	});
+	// fair value: one step per epoch (~52 h); market = fair × (1 + gap)
+	const fairNow = 1.31481, r = 8.25e-6, epochLen = 52;
+	const lastStart = n - 1 - 30;
+	const epochs = [];
+	for (let i = lastStart; i > -epochLen; i -= epochLen) epochs.unshift({ i: Math.max(0, i), v: fairNow * Math.pow(1 + r, -(lastStart - i)) });
+	const fairAt = (i) => { let v = epochs[0].v; for (const e of epochs) if (e.i <= i) v = e.v; return v; };
+	const market = values.map((g, i) => fairAt(i) * (1 + g / 100));
+	P.fairChart(document.getElementById('fair'), {
+		market, epochs, measuredFrom: 0, accrual: 30 * 8.25e-6, fairNow, start, xTicks: ticks, min: 1.3, max: 1.318, step: 0.003, h: narrow ? 200 : 220,
+		padR: narrow ? 70 : 86, padL: narrow ? 46 : 62, aria: 'JitoSOL market price and fair value in SOL, last 30 days',
+	});
+	document.getElementById('badge').innerHTML = P.badge('card', { t: 'JitoSOL', vs: 'vs fair value', gap: a.now, state: 'drift', values, note: '3 Dec 20:00 UTC', title: 'JitoSOL is 0.14% below its fair value (drift)' }, document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+});
+</script>
+</body>
+</html>

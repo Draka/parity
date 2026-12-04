@@ -1,0 +1,230 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T00:00:00Z",
+  "title": "Design System: Parity",
+  "extensions": {
+    "colorMeta": {
+      "chart-stock": {
+        "role": "neutral",
+        "displayName": "Chart Stock",
+        "dark": "#0d1020"
+      },
+      "sheet": {
+        "role": "neutral",
+        "displayName": "Sheet",
+        "dark": "#151a2e"
+      },
+      "well": {
+        "role": "neutral",
+        "displayName": "Well",
+        "dark": "#0a0d19"
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "dark": "#262c44"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "dark": "#e7eaf6"
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "dark": "#9aa1bd"
+      },
+      "pen": {
+        "role": "primary",
+        "displayName": "Pen Indigo",
+        "dark": "#9aa6ff"
+      },
+      "pen-series": {
+        "role": "data",
+        "displayName": "Measured (pen)",
+        "dark": "#7b8af0"
+      },
+      "pencil": {
+        "role": "data",
+        "displayName": "Reference (pencil)",
+        "dark": "#a89c80"
+      },
+      "pencil-ink": {
+        "role": "data",
+        "displayName": "Reference text",
+        "dark": "#b8ad92"
+      },
+      "zone-drift": {
+        "role": "status",
+        "displayName": "Drift band",
+        "dark": "#2e2a14"
+      },
+      "zone-strain": {
+        "role": "status",
+        "displayName": "Strain band",
+        "dark": "#36231a"
+      },
+      "zone-break": {
+        "role": "status",
+        "displayName": "Break band",
+        "dark": "#3d1a30"
+      },
+      "drift": {
+        "role": "status",
+        "displayName": "Drift mark",
+        "dark": "#c8942d"
+      },
+      "strain": {
+        "role": "status",
+        "displayName": "Strain mark",
+        "dark": "#b24b0a"
+      },
+      "break": {
+        "role": "status",
+        "displayName": "Break mark",
+        "dark": "#dd5f9d"
+      },
+      "event": {
+        "role": "status",
+        "displayName": "Event (rule fired)",
+        "dark": "#dd5f9d"
+      },
+      "stale": {
+        "role": "status",
+        "displayName": "Stale",
+        "dark": "#8a91aa"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Home question only, 56px (38 on phones)."
+      },
+      "figure": {
+        "displayName": "Figure",
+        "purpose": "The gap on an asset page, 52px, proportional figures, always signed with U+2212."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Asset name."
+      },
+      "section": {
+        "displayName": "Section",
+        "purpose": "Section headings, sentence case, no kickers."
+      },
+      "table": {
+        "displayName": "Table",
+        "purpose": "Table cells with tabular-nums."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Addresses, pool IDs, code and embed snippets only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "pop",
+        "value": "0 10px 28px -8px rgb(20 26 51 / 0.22), 0 2px 6px rgb(20 26 51 / 0.08)",
+        "purpose": "Tooltips and popovers only; everything else is flat."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "State transitions, 150-220ms."
+      },
+      {
+        "name": "ruler-glide",
+        "value": "600ms ease-out translate of each ruler dot to its new hourly value; changed digits crossfade",
+        "purpose": "The one authored moment, on each hourly close. Off under reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "side-below",
+        "value": "1080px"
+      },
+      {
+        "name": "single-column",
+        "value": "1000px"
+      },
+      {
+        "name": "phone",
+        "value": "760px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "State chip",
+      "kind": "custom",
+      "refersTo": "chip",
+      "description": "The = glyph plus one word. Par aligned, Drift offset, Strain offset further, Break/Event struck, Stale dashed. Precedence Stale > Event > zone.",
+      "html": "<span class=\"ds-chip d\"><svg viewBox=\"0 0 14 14\" width=\"14\" height=\"14\"><rect x=\"1\" y=\"4.2\" width=\"10\" height=\"2.6\" rx=\"1.3\" fill=\"currentColor\"/><rect x=\"3.5\" y=\"8.2\" width=\"10\" height=\"2.6\" rx=\"1.3\" fill=\"currentColor\"/></svg>Drift</span>",
+      "css": ".ds-chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px 0 6px;border-radius:4px;font:650 12px/1 'Atkinson Hyperlegible Next',sans-serif}.ds-chip.d{background:#faf1c8;color:#6b4f00}"
+    },
+    {
+      "name": "Gap",
+      "kind": "custom",
+      "refersTo": "gap",
+      "description": "Percent with two decimals, signed with U+2212 or +, bp second; always followed by its reference in a sentence.",
+      "html": "<p class=\"ds-gap\"><b>−0.14%</b> below its on-chain fair value <span>−14 bp</span></p>",
+      "css": ".ds-gap{font:650 22px/1.2 'Atkinson Hyperlegible Next',sans-serif;color:#141a33;margin:0}.ds-gap b{font-size:52px;font-weight:780;letter-spacing:-.025em;margin-right:12px}.ds-gap span{font-size:14px;color:#545c78}"
+    },
+    {
+      "name": "Estimated tag",
+      "kind": "custom",
+      "refersTo": "est",
+      "description": "Marks any value built on an estimated reference. Pencil ink, dashed hairline.",
+      "html": "<span class=\"ds-est\">est.</span>",
+      "css": ".ds-est{display:inline-block;padding:0 4px;border:1px dashed #857a62;border-radius:3px;font:650 11px/16px 'Atkinson Hyperlegible Next',sans-serif;color:#6b6150}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The observation chart: every gap is a reading on a zoned scale around par, and a published rule, not one reading, raises an event.",
+    "overview": "Cool chart-stock ground, white sheets, indigo pen for what was measured, warm pencil for references and estimates, butter/apricot/rose zone bands. Atkinson Hyperlegible so tiny numbers can't be misread. One zoned scale for every chart and badge.",
+    "keyCharacteristics": [
+      "Zoned scale (Par/Drift/Strain/Break) shared by every chart",
+      "Pen = measured, pencil = reference or estimate",
+      "Event colour only where the rule fired",
+      "The = glyph as logo and severity mark",
+      "No colour band, no green/red, no auto-scaling"
+    ],
+    "rules": [
+      {
+        "name": "The no-band rule",
+        "body": "No house-colour band; colour lives in the chart zones.",
+        "section": "colors"
+      },
+      {
+        "name": "The pen/pencil rule",
+        "body": "Indigo pen for measured values, warm pencil for references and estimates.",
+        "section": "colors"
+      },
+      {
+        "name": "The event-colour rule",
+        "body": "Magenta-rose fill only where the published rule fired.",
+        "section": "colors"
+      },
+      {
+        "name": "The one-scale rule",
+        "body": "Every gap chart uses the same zoned scale; never auto-fit.",
+        "section": "charts"
+      }
+    ],
+    "dos": [
+      "Name the reference with every gap",
+      "Show the normal range and near misses",
+      "Mark estimates with dashes, 45% lines and the est. tag",
+      "Lead the home with the table and stability ranking"
+    ],
+    "donts": [
+      "Don't colour direction",
+      "Don't use the event colour for zones",
+      "Don't auto-scale gap charts",
+      "Don't show pool age",
+      "Don't use dark: utilities"
+    ]
+  }
+}

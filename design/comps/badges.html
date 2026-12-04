@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Badges, charts and feeds · Parity</title>
+<link rel="stylesheet" href="parity.css">
+<script src="parity.js"></script>
+<style>
+	.intro { padding: 44px 0 8px; max-width: 760px; }
+	.intro h1 { font-size: 2.25rem; line-height: 1.1; font-weight: 780; letter-spacing: -0.02em; }
+	.intro p { color: var(--color-muted); font-size: 1.0625rem; margin-top: 12px; }
+	.size { padding: 22px 24px 24px; margin-top: 20px; }
+	.size header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+	.size h2 { font-size: 1.125rem; font-weight: 750; }
+	.size header p { font-size: 0.8125rem; color: var(--color-muted); }
+	.states { display: grid; gap: 18px 28px; }
+	.states.inline { grid-template-columns: repeat(4, max-content); }
+	.states.card { grid-template-columns: repeat(2, max-content); }
+	.states.chart { grid-template-columns: repeat(2, max-content); }
+	.state { display: grid; gap: 8px; justify-items: start; }
+	.state .cap { font-size: 0.75rem; color: var(--color-muted); display: flex; gap: 8px; align-items: center; }
+	.state .cap b { color: var(--color-text); font-weight: 700; }
+	.state svg { display: block; max-width: 100%; height: auto; }
+	.code { font-family: var(--font-mono); font-size: 0.75rem; background: var(--color-sunken); border-radius: 8px; padding: 10px 12px; margin-top: 18px; overflow-x: auto; white-space: pre; color: var(--color-text); line-height: 1.6; }
+	.foreign { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--color-border); margin-top: 20px; }
+	.foreign > div { padding: 22px 24px; }
+	.foreign .paper { background: #ffffff; color: #222; font-family: Georgia, serif; }
+	.foreign .ink { background: #111111; color: #ddd; font-family: Georgia, serif; }
+	.foreign p { font-size: 15px; line-height: 1.55; max-width: 46ch; }
+	.foreign p svg { vertical-align: -5px; }
+	.foreign .label { font-family: var(--font-sans); font-size: 0.75rem; font-weight: 700; margin-bottom: 10px; opacity: .7; }
+	.rules { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 20px; }
+	.rules > div { padding: 16px 18px; font-size: 0.8125rem; }
+	.rules h3 { font-size: 0.875rem; font-weight: 750; margin: 8px 0 4px; }
+	.rules p { color: var(--color-muted); }
+	.feeds { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px; }
+	.feeds .sheet { padding: 18px 20px; min-width: 0; }
+	.feeds h3 { font-size: 0.9375rem; font-weight: 750; }
+	.feeds .code { margin-top: 12px; }
+	@media (max-width: 1240px) { .states.chart { grid-template-columns: 1fr; } }
+	@media (max-width: 1000px) { .states.inline { grid-template-columns: repeat(2, max-content); } .rules { grid-template-columns: 1fr 1fr; } .feeds { grid-template-columns: 1fr; } }
+	@media (max-width: 760px) {
+		.intro { padding-top: 28px; }
+		.intro h1 { font-size: 1.75rem; }
+		.intro p { font-size: 1rem; }
+		.size { padding: 18px 14px; }
+		.states.inline, .states.card { grid-template-columns: 1fr; }
+		.foreign { grid-template-columns: 1fr; }
+		.rules { grid-template-columns: 1fr; }
+	}
+</style>
+</head>
+<body>
+<header class="topbar">
+	<div class="wrap">
+		<a class="brand" href="home.html"><span class="logo"></span>Parity</a>
+		<nav class="nav" aria-label="Main"><a href="home.html">Assets</a><a href="home.html#events">Events</a><a href="badges.html" aria-current="page">Embed</a><a href="home.html#rule">Method</a></nav>
+		<div class="tools">
+			<span class="sample"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.8v3.6M8 11.1v.1"/></svg>Sample figures</span>
+			<div class="seg" role="group" aria-label="Language"><button aria-pressed="true">EN</button><button aria-pressed="false">ES</button></div>
+			<button class="iconbtn" aria-label="Switch theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg></button>
+		</div>
+	</div>
+</header>
+<main class="wrap">
+	<section class="intro">
+		<h1>Put a peg on your page</h1>
+		<p>Every asset has a badge in three sizes and two themes, served as SVG and refreshed with each hourly close. Each one says what it is measured against and when, so a screenshot of it stays honest.</p>
+	</section>
+
+	<div class="rules" id="rules"></div>
+
+	<section class="sheet size" aria-labelledby="s1">
+		<header><h2 id="s1">Inline</h2><p>20 px tall. For READMEs, docs and lines of text.</p></header>
+		<div class="states inline" id="inline"></div>
+		<div class="code">&lt;img src="https://parity.example/badge/pyusd.svg" alt="PYUSD vs USDC"&gt;</div>
+	</section>
+
+	<section class="sheet size" aria-labelledby="s2">
+		<header><h2 id="s2">Card</h2><p>300 × 84. Gap, state and 30 days on the shared scale.</p></header>
+		<div class="states card" id="card"></div>
+		<div class="code">&lt;img src="https://parity.example/badge/jitosol.svg?size=card&amp;theme=light" width="300" height="84" alt="JitoSOL vs fair value"&gt;</div>
+	</section>
+
+	<section class="sheet size" aria-labelledby="s3">
+		<header><h2 id="s3">Chart</h2><p>560 × 220. For newsletters and posts. Events are marked in place.</p></header>
+		<div class="states chart" id="chart"></div>
+		<div class="code">&lt;img src="https://parity.example/chart/bsol.svg?days=30&amp;theme=dark" width="560" height="220" alt="bSOL gap to fair value, 30 days"&gt;</div>
+	</section>
+
+	<div class="section-head"><div><h2>On someone else’s page</h2><p>Badges carry their own ground and border, so they hold up on a white newsletter and a black one. Pick the theme with <span class="mono">?theme=</span>; the default follows light.</p></div></div>
+	<div class="foreign">
+		<div class="paper"><div class="label">A light newsletter</div><p>Stablecoins on Solana held steady this week. <span id="f1"></span> and <span id="f2"></span> barely moved, while euro liquidity stayed thin.</p><div id="f3" style="margin-top:16px"></div></div>
+		<div class="ink"><div class="label">A dark blog</div><p>BlazeStake’s token slipped again overnight: <span id="f4"></span>. Here is the last month.</p><div id="f5" style="margin-top:16px"></div></div>
+	</div>
+
+	<div class="section-head"><div><h2>Feeds</h2><p>Every event and every state change, in the order they happened. Same wording as the site.</p></div></div>
+	<div class="feeds">
+		<section class="sheet"><h3>JSON · /events.json</h3>
+<div class="code">{
+  "id": "E-0014",
+  "asset": "USDT",
+  "reference": "USDC",
+  "state": "ended",
+  "severity": "depeg",
+  "confidence": "multi_pool",
+  "started": "2026-11-14T06:00:00Z",
+  "ended": "2026-11-14T09:00:00Z",
+  "hours": 3,
+  "peak": { "at": "2026-11-14T07:00:00Z", "gap_pct": -0.62, "gap_bp": -62 },
+  "baseline_pct": -0.08,
+  "threshold_pct": 0.15,
+  "pools_agreeing": 3,
+  "pools_eligible": 3,
+  "traded_usd": 4100000,
+  "rule": "v1",
+  "url": "https://parity.example/events/E-0014"
+}</div></section>
+		<section class="sheet"><h3>RSS · /events.rss</h3>
+<div class="code">&lt;item&gt;
+  &lt;title&gt;USDT: Depeg event ended, 3 h, peak −0.62%&lt;/title&gt;
+  &lt;description&gt;USDT closed at least 0.15% below its 7-day normal
+    against USDC for 3 hours (06:00–09:00 UTC). Peak −0.62%
+    at 07:00, 0.54% past its normal of −0.08%. 3 of 3 pools
+    agreed, $4.1M traded. Rule v1.&lt;/description&gt;
+  &lt;link&gt;https://parity.example/events/E-0014&lt;/link&gt;
+  &lt;guid&gt;parity:E-0014:ended&lt;/guid&gt;
+  &lt;pubDate&gt;Sat, 14 Nov 2026 10:00:00 GMT&lt;/pubDate&gt;
+&lt;/item&gt;</div></section>
+	</div>
+</main>
+<footer class="foot">
+	<div class="wrap">
+		<span>Badges are SVG with text set as outlines, so they render the same without our fonts. Data: <b>CoinGecko</b> onchain API and <b>Solana RPC</b>.</span>
+		<span>Sample figures. The event and stale examples are illustrative states.</span>
+	</div>
+</footer>
+<script>
+P.ready(() => {
+	document.querySelector('.logo').innerHTML = P.logo();
+	const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+	const A = (s) => P.assets.find((a) => a.slug === s);
+	const bsolVals = P.seriesFor(A('bsol'));
+	const nb = bsolVals.length;
+	[-0.58, -0.71, -0.8, -0.86, -0.83].forEach((v, k) => (bsolVals[nb - 5 + k] = v));
+	const usdt = P.seriesFor(A('usdt'));
+	const infVals = P.seriesFor(A('inf')).slice(0, 717);
+	const S = {
+		par: { t: 'PYUSD', vs: 'vs USDC', gap: 0.01, state: 'par', values: P.seriesFor(A('pyusd')), note: '3 Dec 20:00 UTC', title: 'PYUSD is 0.01% above USDC: par' },
+		drift: { t: 'JitoSOL', vs: 'vs fair value', gap: -0.14, state: 'drift', values: P.seriesFor(A('jitosol')), note: '3 Dec 20:00 UTC', title: 'JitoSOL is 0.14% below its fair value: drift' },
+		event: { t: 'bSOL', vs: 'vs fair value', gap: -0.83, state: 'event', values: bsolVals, events: [{ from: P.idx(21, 3), to: P.idx(21, 8) }, { from: nb - 4, to: nb - 1 }], note: 'Event E-0016 open for 4 h', title: 'bSOL is 0.83% below its fair value: event open for 4 hours' },
+		stale: { t: 'INF', vs: 'vs fair value', gap: -0.21, gapStale: '−0.21%', state: 'stale', values: infVals, note: 'No new close for 3 h 12 m', title: 'INF: no new data for 3 hours 12 minutes, last gap −0.21%' },
+	};
+	S.stale.note = S.stale.note;
+	const LBL = { par: 'On par', drift: 'Drifting', event: 'Event open', stale: 'Stale data' };
+	const DESC = {
+		par: 'Under 0.10% from the reference at the last hourly close.',
+		drift: '0.10% or more away, but the rule has not fired. Strain shows the same way, one step further.',
+		event: 'The rule fired and the event is still open. Struck-through mark, solid fill.',
+		stale: 'No fresh close for more than 2 hours. Last value in grey, dashed, with the exact age.',
+	};
+	document.getElementById('rules').innerHTML = Object.keys(S).map((k) => `<div class="sheet">${P.chip(k === 'event' ? 'event' : k, LBL[k])}<p style="margin-top:10px">${DESC[k]}</p></div>`).join('');
+	const S2 = { ...S, stale: { ...S.stale } };
+	S2.stale.note = '3 h 12 m';
+	for (const [size, host] of [['inline', 'inline'], ['card', 'card'], ['chart', 'chart']]) {
+		document.getElementById(host).innerHTML = Object.keys(S).map((k) => {
+			const b = size === 'inline' && k === 'stale' ? S2.stale : S[k];
+			return `<div class="state"><span class="cap"><b>${LBL[k]}</b>${b.t}</span>${P.badge(size, b, theme)}</div>`;
+		}).join('');
+	}
+	document.getElementById('f1').innerHTML = P.badge('inline', S.par, 'light');
+	document.getElementById('f2').innerHTML = P.badge('inline', { t: 'USDT', gap: -0.05, state: 'par', title: 'USDT par' }, 'light');
+	document.getElementById('f3').innerHTML = P.badge('card', { t: 'EURC', vs: 'vs euro', gap: -0.24, state: 'drift', values: P.seriesFor(A('eurc')), note: '3 Dec 20:00 UTC', title: 'EURC is 0.24% below the euro: drift' }, 'light');
+	document.getElementById('f4').innerHTML = P.badge('inline', S.event, 'dark');
+	document.getElementById('f5').innerHTML = P.badge('card', S.event, 'dark');
+});
+</script>
+</body>
+</html>

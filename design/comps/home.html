@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parity: is it worth what it says?</title>
+<link rel="stylesheet" href="parity.css">
+<script src="parity.js"></script>
+<style>
+	.hero { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 56px; align-items: end; padding: 56px 0 32px; }
+	.hero h1 { font-size: 3.5rem; line-height: 1.02; letter-spacing: -0.03em; font-weight: 780; max-width: 12ch; }
+	.lede { font-size: 1.125rem; line-height: 1.5; color: var(--color-muted); max-width: 58ch; margin-top: 18px; }
+	.lede a { color: var(--color-text); }
+	.now { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 24px; font-size: 0.9375rem; }
+	.now .count { font-weight: 750; }
+	.now .at { color: var(--color-muted); font-size: 0.8125rem; }
+	.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+	.latest { padding: 18px 20px 18px; }
+	.latest h2 { font-size: 0.9375rem; color: var(--color-text) !important; font-weight: 700; color: var(--color-muted); display: flex; justify-content: space-between; align-items: center; }
+	.steady { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 7px; font-size: 0.8125rem; }
+	.steady li { display: grid; grid-template-columns: 18px 64px minmax(0, 1fr) 30px; align-items: center; gap: 8px; }
+	.steady .k { color: var(--color-muted); font-variant-numeric: tabular-nums; }
+	.steady b { font-weight: 750; }
+	.steady .bar { height: 6px; border-radius: 3px; background: var(--color-sunken); overflow: hidden; }
+	.steady .bar i { display: block; height: 100%; border-radius: 3px; background: var(--color-measured); }
+	.steady .v { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+	.steady .gapline { grid-column: 1 / -1; border-top: 1px dashed var(--color-border); margin: 3px 0; }
+	.lastev { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-border); font-size: 0.8125rem; color: var(--color-muted); }
+	.latest .what { font-size: 1.0625rem; font-weight: 700; line-height: 1.35; margin: 10px 0 12px; }
+	.latest dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; font-size: 0.8125rem; }
+	.latest dt { color: var(--color-muted); }
+	.latest dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+	.latest .foot-links { display: flex; justify-content: space-between; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-border); font-size: 0.8125rem; font-weight: 650; }
+	.ruler-wrap { padding: 20px 24px 14px; }
+	.ruler-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 12px; }
+	.ruler-head h2 { font-size: 1rem; font-weight: 750; }
+	.ruler-head p { font-size: 0.8125rem; color: var(--color-muted); }
+	#ruler { width: 100%; }
+	.board .price { font-variant-numeric: tabular-nums; }
+	.board .gapcell { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+	.board .gapcell .gap { font-size: 0.9375rem; min-width: 58px; text-align: right; }
+	.board .stab b { font-weight: 750; }
+	.board .rank { color: var(--color-muted); width: 28px; font-variant-numeric: tabular-nums; }
+	.board .ev { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+	.board .ev svg { color: var(--color-event); }
+	.board .cov { display: block; font-size: 0.6875rem; color: var(--color-muted); font-weight: 400; white-space: nowrap; }
+	.board .liq span { color: var(--color-muted); font-size: 0.75rem; display: block; }
+	.tablebar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 16px; border-bottom: 1px solid var(--color-border); flex-wrap: wrap; }
+	.tablebar .note { font-size: 0.8125rem; color: var(--color-muted); display: flex; gap: 14px; align-items: center; }
+	.two { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 32px; align-items: start; }
+	.events { list-style: none; margin: 0; padding: 0; }
+	.events li { display: grid; grid-template-columns: 76px 104px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--color-border); font-size: 0.875rem; }
+	.events li:last-child { border-bottom: 0; }
+	.events .id { font-weight: 750; }
+	.events .when { color: var(--color-muted); font-variant-numeric: tabular-nums; }
+	.events .what b { font-weight: 700; }
+	.events .dur { font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; white-space: nowrap; }
+	.events .dur .tier { display: block; margin-top: 5px; }
+	.thr { margin-top: 14px; border: 1px solid var(--color-border); border-radius: 8px; font-size: 0.8125rem; }
+	.thr div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 12px; }
+	.thr div + div { border-top: 1px solid var(--color-border); }
+	.thr .r { font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; }
+	.missed h3 { font-size: 0.875rem; font-weight: 700; padding: 18px 18px 4px; }
+	.missed p.sub { font-size: 0.8125rem; color: var(--color-muted); padding: 0 18px 8px; }
+	.missed li { grid-template-columns: 104px minmax(0, 1fr) auto; }
+	.rule { padding: 22px 24px; }
+	.rule h2 { font-size: 1.125rem; font-weight: 750; }
+	.rule ol { margin: 14px 0 0; padding-left: 22px; display: grid; gap: 8px; }
+	.rule li::marker { font-weight: 750; color: var(--color-muted); }
+	.rule .ends { margin-top: 14px; color: var(--color-muted); font-size: 0.875rem; }
+	.zones { margin-top: 18px; display: grid; gap: 0; border: 1px solid var(--color-border); border-radius: 8px; overflow: hidden; font-size: 0.8125rem; }
+	.zones div { display: grid; grid-template-columns: 96px 1fr; align-items: center; padding: 7px 12px; }
+	.zones div + div { border-top: 1px solid var(--color-border); }
+	.zones .r { font-variant-numeric: tabular-nums; text-align: right; font-weight: 650; }
+	.rule .ver { margin-top: 14px; font-size: 0.75rem; color: var(--color-muted); }
+	.mlist { display: none; }
+	@media (max-width: 1180px) { .hide-l { display: none; } }
+	@media (max-width: 1000px) { .hero { grid-template-columns: 1fr; gap: 28px; } .two { grid-template-columns: 1fr; } }
+	@media (max-width: 760px) {
+		.hero { padding: 28px 0 20px; }
+		.hero h1 { font-size: 2.375rem; }
+		.lede { font-size: 1rem; }
+		.ruler-wrap { padding: 16px 12px 10px; }
+		.ruler-head { flex-direction: column; gap: 2px; padding: 0 4px; }
+		table.board { display: none; }
+		.tablebar { padding: 12px; }
+		.tablebar .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+		.tablebar .seg a { white-space: nowrap; }
+		.tablebar .note { display: none; }
+		.mlist { display: block; list-style: none; margin: 0; padding: 0; }
+		.mlist li { padding: 14px 14px 12px; border-bottom: 1px solid var(--color-border); }
+		.mlist li:last-child { border-bottom: 0; }
+		.mlist .l1 { display: flex; align-items: center; gap: 10px; }
+		.mlist .l1 b { font-weight: 750; font-size: 1rem; }
+		.mlist .l1 .ref { color: var(--color-muted); font-size: 0.75rem; display: block; line-height: 1.25; font-weight: 400; }
+		.mlist .l1 .right { margin-left: auto; text-align: right; display: grid; justify-items: end; gap: 4px; }
+		.mlist .l1 .gap { font-size: 1.0625rem; }
+		.mlist .spark { margin: 10px 0 8px; }
+		.mlist .l3 { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.75rem; color: var(--color-muted); }
+		.mlist .l3 b { color: var(--color-text); font-weight: 650; }
+		.events li { grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px 14px; }
+		.events li .when { grid-column: 1; grid-row: 2; }
+		.events li .what { grid-column: 1 / -1; }
+		.events li .dur { grid-row: 1; grid-column: 2; }
+		.missed li { grid-template-columns: 1fr auto; }
+		.missed li .when { grid-row: 1; }
+		.rule { padding: 18px 16px; }
+	}
+</style>
+</head>
+<body>
+<header class="topbar">
+	<div class="wrap">
+		<a class="brand" href="home.html"><span id="logo"></span>Parity</a>
+		<nav class="nav" aria-label="Main">
+			<a href="home.html" aria-current="page">Assets</a>
+			<a href="#events">Events</a>
+			<a href="badges.html">Embed</a>
+			<a href="#rule">Method</a>
+		</nav>
+		<div class="tools">
+			<span class="sample"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.8v3.6M8 11.1v.1"/></svg>Sample figures</span>
+			<div class="seg" role="group" aria-label="Language"><button aria-pressed="true">EN</button><button aria-pressed="false">ES</button></div>
+			<button class="iconbtn" aria-label="Switch to dark theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg></button>
+		</div>
+	</div>
+</header>
+
+<main class="wrap">
+	<section class="hero">
+		<div>
+			<h1>Is it worth what it says?</h1>
+			<p class="lede">Parity checks 12 Solana tokens against what each one is redeemable for: the dollar, the euro, bitcoin, or the SOL inside its stake pool, <a href="asset-jitosol.html">read on-chain</a>. A gap only becomes an event when <a href="#rule">the published rule</a> says so.</p>
+			<p class="now" id="now"></p>
+			<div class="actions">
+				<a class="btn btn-primary" href="#all">See all 12<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></a>
+				<a class="btn btn-quiet" href="#events"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>Event feed</a>
+			</div>
+		</div>
+		<aside class="sheet latest" aria-labelledby="steady-h">
+			<h2 id="steady-h">Steadiest, last 30 days <a href="#all" style="font-weight:650">Ranking</a></h2>
+			<ol class="steady" id="steady"></ol>
+			<p class="lastev">Last event 19 days ago: <a href="asset-usdt.html">USDT, 14 Nov</a>. Events are rare: 11 in the last 185 days across all 12.</p>
+		</aside>
+	</section>
+
+	<section class="sheet ruler-wrap" aria-labelledby="ruler-h">
+		<div class="ruler-head">
+			<h2 id="ruler-h">All 12 right now, on one scale</h2>
+			<p>Each band is linear inside; bands near par are drawn wider so small gaps stay readable. <a href="#rule">How the scale works</a></p>
+		</div>
+		<div id="ruler"></div>
+	</section>
+
+	<div class="section-head" id="all">
+		<div>
+			<h2>All 12, farthest from par first</h2>
+			<p>Gap = market price ÷ what it is worth − 1, from the median hourly close of the listed pools. Every mini chart uses the same scale, so a calm line is calm and a loud one is loud.</p>
+		</div>
+	</div>
+	<section class="sheet">
+		<div class="tablebar">
+			<div class="seg" role="group" aria-label="Show"><a aria-current="true">All 12</a><a>US dollar</a><a>Euro</a><a>Bitcoin</a><a>Staked SOL</a></div>
+			<div class="note"><span>Hourly closes · updated 20:00 UTC</span><span id="legend-mini"></span></div>
+		</div>
+		<table class="board">
+			<thead><tr>
+				<th class="rank">#</th><th>Asset</th><th class="hide-l">Measured against</th><th class="r">Price</th>
+				<th class="r" aria-sort="descending"><button>Gap now<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9l6 6 6-6"/></svg></button></th>
+				<th>Last 30 days</th><th class="r">Liquidity</th><th class="r"><button>Stability</button><br><span style="font-weight:400">30 d · 90 d</span></th><th>Last event</th>
+			</tr></thead>
+			<tbody id="rows"></tbody>
+		</table>
+		<ul class="mlist" id="mrows"></ul>
+	</section>
+
+	<div class="section-head" id="events">
+		<div>
+			<h2>Events</h2>
+			<p>Most hours, nothing happens: 11 events in 185 days. Only gaps that pass the rule count; near misses are listed with the reason.</p>
+		</div>
+		<div class="filters"><a class="btn btn-quiet btn-sm" href="#">JSON</a><a class="btn btn-quiet btn-sm" href="#">RSS</a></div>
+	</div>
+	<div class="two">
+		<div style="display:grid;gap:24px">
+			<section class="sheet" aria-label="Recent events">
+				<ul class="events">
+					<li><span class="id">E-0014</span><span class="when">14 Nov 06:00</span><span class="what"><b>USDT</b> below USDC, peak −0.62%, 0.54% off its normal · 3 of 3 pools</span><span class="dur">3 h<span class="tier" data-tier="depeg"></span></span></li>
+					<li><span class="id">E-0013</span><span class="when">31 Oct 03:00</span><span class="what"><b>EURC</b> below the euro, 0.44% off its normal · 1 pool, low confidence</span><span class="dur">9 h<span class="tier" data-tier="minor"></span></span></li>
+					<li><span class="id">E-0012</span><span class="when">30 Oct 00:00</span><span class="what"><b>USDe</b> below USDC, 0.23% off its normal · 2 pools · $833K traded</span><span class="dur">6 h<span class="tier" data-tier="minor"></span></span></li>
+					<li><span class="id">E-0011</span><span class="when">29 Oct 18:00</span><span class="what"><b>JupSOL</b> below fair value, 0.22% off its normal · 2 pools</span><span class="dur">4 h<span class="tier" data-tier="minor"></span></span></li>
+				</ul>
+			</section>
+			<section class="sheet missed" aria-labelledby="missed-h">
+				<h3 id="missed-h">Didn’t count</h3>
+				<p class="sub">Moved past the threshold but failed a condition of the rule.</p>
+				<ul class="events">
+					<li><span class="when">22 Nov 11:00</span><span class="what"><b>USDT</b> one trade at −1.10% inside the hour; the hour closed at −0.04%</span><span class="dur">wick</span></li>
+					<li><span class="when">21 Nov 19:00</span><span class="what"><b>cbBTC</b> one pool closed +4.52% while three others stayed within 0.05%</span><span class="dur">1 pool</span></li>
+					<li><span class="when">21 Nov 14:00</span><span class="what"><b>JitoSOL</b> 0.25% off its normal for 1 hour; needs 2 in a row</span><span class="dur">1 h</span></li>
+				</ul>
+			</section>
+		</div>
+		<section class="sheet rule" id="rule" aria-labelledby="rule-h">
+			<h2 id="rule-h">The rule</h2>
+			<p class="muted" style="margin-top:6px;font-size:0.875rem">An hour counts when:</p>
+			<ol>
+				<li>the <b>median close</b> across the asset’s pools is at least its <b>threshold</b> away from its own normal, the median of the last 7 days,</li>
+				<li>and <b>at least two pools</b> agree on the direction.</li>
+			</ol>
+			<p class="ends">An event is <b>2 such hours or more</b> on the same side (8 for EURC), with no more than 3 hours between them. Pool-hours with under $250 traded are ignored.</p>
+			<div class="thr" id="thresholds"></div>
+			<p class="ends">Severity is how far the peak went past the threshold: <b>minor</b> under 2×, <b>depeg</b> 2× to 5×, <b>major</b> beyond 5× or 1.00%.</p>
+			<h3 style="font-size:0.9375rem;font-weight:750;margin-top:20px">How the scale works</h3>
+			<p class="ends" style="margin-top:4px">Zones say how far the price is from what it’s worth, whatever is normal for the asset.</p>
+			<div class="zones" id="zones"></div>
+			<p class="ver">Rule v1, calibrated on 185 days of hourly data (June to December 2026). Pools and reference sources are listed on each asset page.</p>
+		</section>
+	</div>
+</main>
+
+<footer class="foot">
+	<div class="wrap">
+		<span>Pools, prices and hourly candles: <b>CoinGecko</b> API (onchain). Fair value and supply: <b>Solana RPC</b>, with history from the Jito and Marinade APIs.</span>
+		<span>Parity is read-only and is not financial advice. All figures on this page are sample figures.</span>
+	</div>
+</footer>
+
+<script>
+P.ready(() => {
+	document.getElementById('logo').innerHTML = P.logo();
+	const A = [...P.assets].sort((a, b) => Math.abs(b.now) - Math.abs(a.now));
+	const counts = { par: 0, drift: 0 };
+	for (const a of A) counts[P.level(a.now)]++;
+	document.getElementById('now').innerHTML = `${P.chip('par', counts.par + ' at par')} ${P.chip('drift', counts.drift + ' drifting')} <span class="count">No event open</span> <span class="at">as of 3 Dec, 20:00 UTC</span>`;
+	const ranked = [...P.assets].sort((p, q) => q.s30 - p.s30);
+	const row = (a, k) => `<li><span class="k">${k}</span><b>${a.t}</b><span class="bar"><i style="width:${a.s30}%"></i></span><span class="v">${a.s30}</span></li>`;
+	document.getElementById('steady').innerHTML = ranked.slice(0, 5).map((a, k) => row(a, k + 1)).join('') + '<li class="gapline"></li>' + row(ranked.at(-1), 12);
+	for (const t of document.querySelectorAll('.tier')) t.innerHTML = P.tierChip(t.dataset.tier);
+	document.getElementById('thresholds').innerHTML = [
+		['US dollar stables, staked SOL', '0.15%'], ['INF', '0.25%'], ['EURC', '0.40% · 8 h'], ['Wrapped BTC', '0.50%'],
+	].map(([k, v]) => `<div><span>${k}</span><span class="r">${v}</span></div>`).join('');
+	document.getElementById('legend-mini').innerHTML = '';
+	// zones legend
+	document.getElementById('zones').innerHTML = [
+		['par', 'under 0.10%'], ['drift', '0.10% to 0.50%'], ['strain', '0.50% to 2.00%'], ['break', '2.00% or more'],
+	].map(([z, r]) => `<div style="background:${P.zoneFill(z)}">${P.chip(z)}<span class="r">${r}</span></div>`).join('');
+	// ruler
+	const wide = innerWidth > 760;
+	if (wide) P.ruler(document.getElementById('ruler'), P.assets, { lanes: 3 });
+	else P.rulerV(document.getElementById('ruler'), P.assets, { h: 470 });
+	// rows
+	const tb = document.getElementById('rows'), ml = document.getElementById('mrows');
+	const evFor = (a) => (a.slug === 'usdt' ? [{ from: P.idx(14, 6), to: P.idx(14, 9) }] : []);
+	A.forEach((a, k) => {
+		const lv = P.level(a.now), s = P.seriesFor(a);
+		const last = a.last ? `<span class="ev ev-${a.tier}">${P.glyph('break')}${a.last}</span>` : '<span class="muted">None in 90 d</span>';
+		const est = a.est ? ' <span class="est" title="History estimated from staking yield">est.</span>' : '';
+		const cov = a.cov ? `<span class="cov">${a.cov}% of hours measured</span>` : '';
+		const tr = document.createElement('tr');
+		tr.innerHTML = `<td class="rank">${k + 1}</td>
+			<td><div class="asset"><span class="tok" style="background:var(--color-text);color:var(--color-surface)">${a.t.slice(0, 2).toUpperCase()}</span><a href="asset-${a.slug}.html"><b>${a.t}</b><span>${a.name}</span></a></div></td>
+			<td class="hide-l muted">${a.ref}${est}</td>
+			<td class="r price">${a.price}</td>
+			<td class="r"><div class="gapcell"><span class="gap">${P.gap(a.now)}</span>${P.chip(lv)}</div></td>
+			<td class="spark"></td>
+			<td class="r liq num">${a.liq}<span>${a.pools} pools</span></td>
+			<td class="r stab num"><b>${a.s30}</b> <span class="muted">· ${a.s90}</span>${cov}</td>
+			<td>${last}</td>`;
+		tb.append(tr);
+		P.mini(tr.querySelector('.spark'), s, { w: 176, h: 36, events: evFor(a), est: a.est });
+		const li = document.createElement('li');
+		li.innerHTML = `<div class="l1"><span class="tok" style="background:var(--color-text);color:var(--color-surface)">${a.t.slice(0, 2).toUpperCase()}</span><span><b>${a.t}</b><span class="ref">${a.ref}${est}</span></span><span class="right"><span class="gap">${P.gap(a.now)}</span>${P.chip(lv)}</span></div><div class="spark"></div><div class="l3"><span>Price <b>${a.price}</b></span><span>Liquidity <b>${a.liq}</b></span><span>Stability <b>${a.s30}</b> · ${a.s90}${a.cov ? ' (' + a.cov + '% of hours)' : ''}</span><span>${a.last ? 'Last event <b>' + a.last + '</b>' : 'No event in 90 d'}</span></div>`;
+		ml.append(li);
+		if (!wide) P.mini(li.querySelector('.spark'), s, { w: innerWidth - 60, h: 40, events: evFor(a), est: a.est });
+	});
+});
+</script>
+</body>
+</html>
