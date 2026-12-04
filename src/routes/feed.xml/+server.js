@@ -1,0 +1,14 @@
+// GET /feed.xml: the event feed as Atom.
+import { feedAtom } from '#lib/peg/feed.js';
+import { service } from '#lib/server/app.js';
+import { CACHE, failed } from '#lib/server/respond.js';
+
+export const config = { maxDuration: 60 };
+
+export async function GET({ url }) {
+	try {
+		return new Response(feedAtom(await service.events(), url.origin), { headers: { 'content-type': 'application/atom+xml; charset=utf-8', 'cache-control': CACHE } });
+	} catch (e) {
+		return failed(e);
+	}
+}
