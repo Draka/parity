@@ -102,7 +102,7 @@ Per asset and hour (hour start `t`):
 2. **Consensus gap** = median of eligible pool close gaps.
 3. **Baseline** = median of the consensus gap over the previous 168 hours, using only hours not flagged, needs >= 24 points.
 4. **Qualifying hour**: `|consensus - baseline| >= T` and at least `min(2, eligible pools)` pools individually beyond `T` from the baseline on the same side.
-5. **Event** = at least **D** qualifying hours of the same sign with no more than 3 hours between consecutive qualifying hours. `start` = first qualifying hour, `end` = last + 1 h, `peak` = largest deviation. `confidence = multi_pool` if any qualifying hour had 2+ eligible pools, else `single_pool` (show it greyed, exclude it from the ranking penalty).
+5. **Event** = at least **D** qualifying hours of the same sign with no more than 3 hours between consecutive qualifying hours. `start` = first qualifying hour, `end` = last + 1 h, `peak` = largest deviation. `confidence = multi_pool` if any qualifying hour had 2+ eligible pools, else `single_pool` (show it greyed). The shipped ranking, hours at par (3.4), has no event penalty, so confidence does not enter it.
 
 | Class | T (bp vs own baseline) | D (hours) |
 |---|---|---|
@@ -112,7 +112,7 @@ Per asset and hour (hour start `t`):
 | JitoSOL, mSOL, bSOL, JupSOL | 15 | 2 |
 | INF | 25 | 2 |
 
-Severity labels for the UI (suggested): peak deviation below 2x T "wobble", 2x to 5x "depeg", above 5x (or above 100 bp) "major".
+Severity labels for the UI: peak deviation below 2x T "minor event" (first suggested as "wobble"; shipped as "Minor event", code `minor`), 2x to 5x "depeg", above 5x (or above 100 bp) "major".
 
 ### 3.3 Calibration results (185 days of hourly data, 2026-06-02 to 2026-12-04, all sensitivity in `tools/probe/a16_sensitivity.mjs`)
 
@@ -158,6 +158,8 @@ Resulting 11 distinct events (the USDC/USDT pair event is reported on both rows)
 **Caveat: the rule is tuned on one 185-day window and EURC D=8 is tuned to a single event.** Say "calibrated on 185 days of data" in the published rule, not "validated".
 
 ### 3.4 Stability ranking (30 and 90 days)
+
+Shipped as **hours at par**: the share of measured hours in the window whose gap to the reference was under 0.10 % as displayed (whole bp, half away from zero: 9.5 bp shows "0.10 %" and is not at par), one decimal rounded down, ranked on 30 days with the 30-day p95 |gap| as the tie-break. USDC and USDT are not ranked (one pair). The first version ("share of hours within T of the 7-day baseline") was about 100 for 11 of 12 assets by construction and was replaced.
 
 Computable from the consensus: `tests/fixtures/_derived/stability_metrics.json` has per asset: coverage (hours with a consensus), median gap, p5/p95, max |gap|, share of hours within 10 bp, stdev. 90-day stdev (bp): PYUSD 0.8, USDe 3.0, cbBTC 4.0, JitoSOL 3.7, USDC/USDT 4.6 (pair), bSOL 2.5, JupSOL 4.9, mSOL 5.3, INF 6.8, WBTC 12, EURC 14.6. Coverage is part of the story: bSOL 40 %, JupSOL 46 %, USDe 57 % of hours have a usable consensus; show it, and do not rank assets with coverage under 30 %.
 
