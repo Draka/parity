@@ -63,11 +63,45 @@ function anchorOf(symbol, simple) {
 	return null;
 }
 
-/** @param {any} r an engine asset result @param {import('./registry.js').AssetDef} a @param {LiveInputs} live */
-function summary(r, a, live) {
+/**
+ * Market price in the reference unit and in USD, from the latest consensus gap and values already fetched. Nothing is invented:
+ * USD figures exist only where a USD value of the reference is known (SOL, BTC, EUR); the dollar stables are measured in USDC, so they have none.
+ * @param {any} r an engine asset result @param {import('./registry.js').AssetDef} a
+ */
+function priceOf(r, a) {
+	if (!r.live) return null;
+	const k = 1 + r.live.gap_bp / 1e4;
+	const fairRate = r.live.fair_rate;
+	const inRef = fairRate ? fairRate * k : k;
+	const usd = r.ref_usd === null ? null : inRef * r.ref_usd;
+	return {
+		unit: a.ref,
+		in_ref: +inRef.toFixed(6),
+		fair_in_ref: fairRate ?? null,
+		ref_usd: r.ref_usd === null ? null : +r.ref_usd.toFixed(4),
+		usd: usd === null ? null : +usd.toFixed(4),
+		fair_usd: fairRate && r.ref_usd !== null ? +(fairRate * r.ref_usd).toFixed(4) : null
+	};
+}
+
+/** Last 30 days of the consensus gap, every 3 hours (the last value of each 3 h bucket), for the mini charts. @param {any} r */
+function sparkOf(r) {
+	const end = r.rows.at(-1)?.t;
+	if (end === undefined) return [];
+	const from = end - 30 * 86400;
+	/** @type {Map<number, number[]>} */
+	const by = new Map();
+	for (const h of r.rows) if (h.t >= from) by.set(Math.floor(h.t / (3 * H)) * 3 * H, [h.t, round(h.g, 1)]);
+	return [...by.values()];
+}
+
+/** @param {any} r an engine asset result @param {import('./registry.js').AssetDef} a @param {LiveInputs} live @param {{ spark?: boolean }} [o] */
+function summary(r, a, live, { spark = false } = {}) {
 	const open = r.events.find((/** @type {any} */ e) => e.ongoing) ?? null;
 	const last = r.events.length ? r.events.reduce((/** @type {any} */ x, /** @type {any} */ y) => (y.start > x.start ? y : x)) : null;
 	const pools = livePools(a, live.poolsMulti);
+	const supply = supplyOf(a.symbol, live);
+	const price = priceOf(r, a);
 	return {
 		symbol: a.symbol,
 		name: a.name,
@@ -81,7 +115,10 @@ function summary(r, a, live) {
 		anchor: anchorOf(a.symbol, live.simplePrice),
 		scores: r.scores,
 		fair: r.fair,
-		supply: supplyOf(a.symbol, live),
+		supply,
+		price,
+		market_value_usd: supply !== null && price?.usd ? Math.round(supply * price.usd) : null,
+		...(spark ? { spark: sparkOf(r) } : {}),
 		volume_h24_usd: live.poolsMulti ? pools.reduce((/** @type {number} */ s, p) => s + (p.volume_h24_usd ?? 0), 0) : null,
 		pools,
 		open_event: open?.id ?? null,
@@ -111,7 +148,7 @@ export function assetsPayload(result, live, meta) {
 			note: 'On chain USDC and USDT are mirror images of one pair: the gap is a relative basis, not two pegs. Their absolute USD value is the off-chain CoinGecko price beside it.'
 		},
 		common_mode: result.commonMode,
-		assets: ASSETS.filter((a) => result.assets[a.symbol]).map((a) => summary(result.assets[a.symbol], a, live))
+		assets: ASSETS.filter((a) => result.assets[a.symbol]).map((a) => summary(result.assets[a.symbol], a, live, { spark: true }))
 	};
 }
 

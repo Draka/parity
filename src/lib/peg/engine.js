@@ -5,7 +5,7 @@ import { buildFairModel, decodeFairNow, estimateBand } from './fair.js';
 import { DAY, H, hourOf, median, round } from './math.js';
 import { notesFor } from './notes.js';
 import { attributePairEvent, commonMode, overlapsCommonMode } from './pair.js';
-import { hourMap } from './refs.js';
+import { eurUsd, hourMap, ref } from './refs.js';
 import { analyze, consensus, nearMisses, severity } from './rule.js';
 import { buildRows, candleMap } from './series.js';
 import { rankStability, stabilityScore } from './score.js';
@@ -140,6 +140,11 @@ export function computeAll(bundle, { days = 90, warmupDays = 7, symbols } = {}) 
 			rows: shown,
 			events,
 			misses,
+			// USD value of one reference unit at the latest hour (null for the dollar): converts values already fetched, nothing more
+			ref_usd: (() => {
+				const v = asset.ref === 'SOL' ? ref(refs, 'solUsd', endHour) : asset.ref === 'BTC' ? ref(refs, 'btcUsd', endHour) : asset.ref === 'EUR' ? eurUsd(refs, endHour) : null;
+				return v !== null && Number.isFinite(v) ? v : null;
+			})(),
 			live,
 			state,
 			scores: { d30: s30, d90: s90, rank: /** @type {number | null} */ (null) },
