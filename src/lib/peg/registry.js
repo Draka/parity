@@ -187,7 +187,7 @@ export function allPools() {
 	return [...m.values()];
 }
 
-/** The assets whose data is needed to compute `symbol` (itself plus its reference dependencies). @param {string} symbol */
+/** The assets whose data is needed to compute `symbol` (itself plus its reference dependencies). @param {string} symbol @returns {string[]} */
 export function withDeps(symbol) {
 	const a = assetBySymbol(symbol);
 	return a ? [...a.deps.flatMap(withDeps), symbol] : [];

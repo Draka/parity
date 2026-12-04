@@ -3,7 +3,9 @@
 
 /** @typedef {{ code: string, severity: 'info' | 'caution', text: string }} Note */
 
+/** @type {Note} */
 const CALIBRATED = { code: 'calibrated_not_validated', severity: 'info', text: 'The event rule is calibrated on 185 days of hourly data (2026-06-02 to 2026-12-04), not validated: that window was calm and a real USDC/USDT-class depeg is far outside any tested range.' };
+/** @type {Note} */
 const DEX = { code: 'dex_close_measure', severity: 'info', text: 'Measures DEX pool closes on Solana, not redemption value, not CEX prices, and not the price an arbitrary-size trade would get. A gap of 15 bp on a $0.4M pool is within one trade of noise.' };
 
 /** @type {Record<string, Note[]>} */
@@ -57,7 +59,7 @@ export function notesFor(symbol, dyn = {}) {
 	/** @type {Note[]} */
 	const out = [...(STATIC[symbol] ?? [])];
 	if (typeof dyn.coverage90 === 'number' && dyn.coverage90 < 0.3)
-		out.push({ code: 'low_coverage', severity: 'caution', text: `Only ${Math.round(dyn.coverage90 * 100)}% of the last 90 days has a usable consensus, so this asset is not ranked.` });
+		out.push({ code: 'low_coverage', severity: /** @type {const} */ ('caution'), text: `Only ${Math.round(dyn.coverage90 * 100)}% of the last 90 days has a usable consensus, so this asset is not ranked.` });
 	out.push(DEX, CALIBRATED);
 	return out;
 }
