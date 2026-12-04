@@ -6,6 +6,8 @@ import { feedAtom, feedJson } from '#lib/peg/feed.js';
 import { DAY, H } from '#lib/peg/math.js';
 import { ASSETS, allPools } from '#lib/peg/registry.js';
 import { CgError, createGet } from '#lib/server/client.js';
+import { compactBundle, expandBundle } from '#lib/server/bundle-snapshot.js';
+import { computeAll } from '#lib/peg/engine.js';
 import { createLiveSource } from '#lib/server/live-source.js';
 import { createCache, createLimiter } from '#lib/server/queue.js';
 import { createService } from '#lib/server/service.js';
@@ -161,6 +163,44 @@ test('a cold full backfill stays near the budget of about 95 CoinGecko calls', a
 	assert.equal(allPools().length, 27);
 	console.log("cold backfill CoinGecko calls:", calls.length);
 	assert.ok(calls.length <= 27 * 4 + 6 + 2, `${calls.length} calls`);
+});
+
+test('cold start with a fresh committed snapshot costs 32 CoinGecko calls (27 pools, 3 references, 2 off-chain) instead of 111, and gives the same events', async () => {
+	const full = fixtureBundle();
+	// The snapshot was taken 6 hours before "now": its candles and references stop there
+	const cut = full.now - 6 * H;
+	const old = {
+		...full,
+		now: cut,
+		pools: Object.fromEntries(Object.entries(full.pools).map(([a, l]) => [a, l.filter((c) => c[0] + H <= cut)])),
+		refs: Object.fromEntries(Object.entries(full.refs).map(([k, l]) => [k, l.filter((p) => p[0] / 1000 <= cut)])),
+		offchainUsd: { usdc: full.offchainUsd.usdc.filter((p) => p[0] / 1000 <= cut), usdt: full.offchainUsd.usdt.filter((p) => p[0] / 1000 <= cut) }
+	};
+	const snap = expandBundle(JSON.parse(JSON.stringify(compactBundle(old))));
+	const { get, calls } = fakeGet();
+	const { fetchFn } = fakeFetch();
+	const source = createLiveSource({ get, fetchFn, now: () => full.now, snapshotBundle: async () => snap });
+	const symbols = ASSETS.map((a) => a.symbol);
+	const b = await source.loadBundle(symbols, { days: 90, warmupDays: 7 });
+	const cg = calls.length;
+	console.log('cold start with a fresh snapshot, CoinGecko calls:', cg);
+	// 27 pools + 3 references + 2 off-chain charts. The full backfill is 111.
+	assert.ok(cg <= 27 + 3 + 2, `${cg} calls`);
+	assert.ok(cg < 111 / 3);
+	// A single asset (the asset page) is far cheaper
+	const one = fakeGet();
+	await createLiveSource({ get: one.get, fetchFn, now: () => full.now, snapshotBundle: async () => snap }).loadBundle(['JitoSOL'], { days: 90, warmupDays: 7 });
+	assert.ok(one.calls.length <= 3 + 1, `${one.calls.length} calls for one asset`);
+	// Same answer as the full data
+	const backfill = await createLiveSource({ get: fakeGet().get, fetchFn, now: () => full.now }).loadBundle(symbols, { days: 90, warmupDays: 7 });
+	const a = computeAll(backfill, { days: 90, warmupDays: 7 });
+	const c = computeAll(b, { days: 90, warmupDays: 7 });
+	assert.deepEqual(c.events.map((e) => e.id), a.events.map((e) => e.id));
+	for (const s of symbols) assert.equal(c.assets[s].live?.gap_bp, a.assets[s].live?.gap_bp, s);
+	// An old snapshot is not extended: it backfills
+	const stale = fakeGet();
+	await createLiveSource({ get: stale.get, fetchFn, now: () => full.now + 40 * DAY, snapshotBundle: async () => snap }).loadBundle(['mSOL'], { days: 90, warmupDays: 7 }).catch(() => {});
+	assert.ok(stale.calls.some((x) => x.includes('before_timestamp')));
 });
 
 /** @param {any} svc */

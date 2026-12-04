@@ -10,6 +10,8 @@ import { readChain } from './solana.js';
 const MIN = 60_000;
 export const TTL = { live: 30_000, simple: 60_000, chain: 5 * MIN, recent: 10 * MIN, backfill: 6 * 60 * MIN, history: 24 * 60 * MIN, offchain: 60 * MIN };
 const MAX_PAGES = 4;
+/** A committed snapshot older than this is no longer worth extending: a delta would need more than one page per pool, so backfill instead */
+export const SNAPSHOT_USEFUL_DAYS = 30;
 const BATCH = 30;
 const KOBE = 'https://kobe.mainnet.jito.network/api/v1/stake_pool_stats';
 const MARINADE = 'https://api.marinade.finance/msol/apy';
@@ -18,11 +20,11 @@ const MARINADE = 'https://api.marinade.finance/msol/apy';
 const chunk = (xs, n) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
 /**
- * @param {{ get: import('./client.js').Get, rpcUrl?: string, fetchFn?: typeof fetch, now?: () => number, cache?: ReturnType<typeof createCache> }} o
+ * @param {{ get: import('./client.js').Get, rpcUrl?: string, snapshotBundle?: () => Promise<import('#lib/peg/engine.js').Bundle | null>, fetchFn?: typeof fetch, now?: () => number, cache?: ReturnType<typeof createCache> }} o
  * `now` returns unix seconds
  * @returns {import('./service.js').Source}
  */
-export function createLiveSource({ get, rpcUrl, fetchFn = fetch, now = () => Math.floor(Date.now() / 1000), cache = createCache() }) {
+export function createLiveSource({ get, rpcUrl, snapshotBundle = async () => null, fetchFn = fetch, now = () => Math.floor(Date.now() / 1000), cache = createCache() }) {
 	// Free, non-CoinGecko APIs get their own small limiter
 	const freeLimiter = createLimiter({ minGapMs: 0, concurrency: 6 });
 	const free = (/** @type {string} */ url, /** @type {RequestInit} */ init, /** @type {number} */ ttl) =>
@@ -84,6 +86,35 @@ export function createLiveSource({ get, rpcUrl, fetchFn = fetch, now = () => Mat
 		return marinadePoints(rows.filter((r) => r.start_time));
 	}
 
+
+	/**
+	 * Delta of one pool on top of the snapshot: ONE call for the hours since `from` (newest first, limit = hours + 2). Its rows replace the snapshot's.
+	 * @param {import('#lib/peg/registry.js').PoolDef} pool @param {number[][]} old @param {number} from @param {number} start @param {number} t
+	 */
+	async function poolDelta(pool, old, from, start, t) {
+		const limit = Math.min(1000, Math.ceil((t - from) / H) + 2);
+		const res = await get(`/onchain/networks/solana/pools/${pool.address}/ohlcv/hour`, { aggregate: 1, currency: 'token', token: pool.fetchMint, limit }, { ttl: TTL.recent });
+		/** @type {Map<number, number[]>} */
+		const by = new Map(old.filter((c) => c[0] >= start && c[0] < from).map((c) => [c[0], c]));
+		for (const c of /** @type {number[][]} */ (res?.data?.attributes?.ohlcv_list ?? [])) by.set(c[0], c);
+		return [...by.values()];
+	}
+
+	/** One range call for the hours since `from`, merged onto the snapshot's points. @param {string} id @param {'usd' | 'eur'} vs @param {[number, number][]} old @param {number} from @param {number} t */
+	async function refDelta(id, vs, old, from, t) {
+		const fresh = (await get(`/coins/${id}/market_chart/range`, { vs_currency: vs, from: from - 2 * H, to: Math.ceil(t / 600) * 600 }, { ttl: TTL.recent }))?.prices ?? [];
+		const cut = (from - 2 * H) * 1000;
+		return /** @type {[number, number][]} */ ([...old.filter((p) => p[0] < cut), ...fresh]);
+	}
+
+	/** Hourly USD price of USDC or USDT: the snapshot plus a short chart (3 days or more is hourly). @param {string} id @param {[number, number][]} old @param {number} from @param {number} t */
+	async function offchainDelta(id, old, from, t) {
+		const days = Math.max(3, Math.ceil((t - from) / DAY) + 1);
+		const fresh = (await get(`/coins/${id}/market_chart`, { vs_currency: 'usd', days }, { ttl: TTL.offchain }))?.prices ?? [];
+		const cut = fresh[0]?.[0] ?? Infinity;
+		return /** @type {[number, number][]} */ ([...old.filter((p) => p[0] < cut), ...fresh]);
+	}
+
 	return {
 		name: 'live',
 		async loadBundle(symbols, { days, warmupDays }) {
@@ -99,6 +130,31 @@ export function createLiveSource({ get, rpcUrl, fetchFn = fetch, now = () => Mat
 			};
 			const lst = classes.has('lst');
 			const both = symbols.includes('USDC') || symbols.includes('USDT');
+
+			// Fresh committed snapshot: keep its history, fetch only the hours after it (one call per pool and reference)
+			const snap = await snapshotBundle().catch(() => null);
+			if (snap && t >= snap.now && t - snap.now <= SNAPSHOT_USEFUL_DAYS * DAY) {
+				const from = hourOf(snap.now) - 2 * H;
+				const [candles, btcUsd, btcEur, solUsd, jitoPts, marinadePts, chain, usdc, usdt] = await Promise.all([
+					Promise.all(pools.map(async (p) => /** @type {const} */ ([p.address, await poolDelta(p, snap.pools[p.address] ?? [], from, start, t)]))),
+					needs.btcUsd ? refDelta('bitcoin', 'usd', snap.refs?.btcUsd ?? [], from, t) : [],
+					needs.btcEur ? refDelta('bitcoin', 'eur', snap.refs?.btcEur ?? [], from, t) : [],
+					needs.solUsd ? refDelta('solana', 'usd', snap.refs?.solUsd ?? [], from, t) : [],
+					lst ? jito(start, t) : null,
+					lst ? marinade(start, t) : null,
+					lst ? cache.get('chain', TTL.chain, () => readChain(rpcUrl, fetchFn)) : null,
+					both ? offchainDelta('usd-coin', snap.offchainUsd?.usdc ?? [], from, t) : null,
+					both ? offchainDelta('tether', snap.offchainUsd?.usdt ?? [], from, t) : null
+				]);
+				return {
+					now: t,
+					pools: Object.fromEntries(candles),
+					refs: { btcUsd, btcEur, solUsd },
+					...(jitoPts ? { jito: jitoPts, marinade: marinadePts ?? undefined } : {}),
+					...(chain ? { chain } : {}),
+					...(usdc && usdt ? { offchainUsd: { usdc, usdt } } : {})
+				};
+			}
 			const [candles, btcUsd, btcEur, solUsd, jitoPts, marinadePts, chain, usdc, usdt] = await Promise.all([
 				Promise.all(pools.map(async (p) => /** @type {const} */ ([p.address, await poolCandles(p, start, t)]))),
 				needs.btcUsd ? refChart('bitcoin', 'usd', start, t) : [],
